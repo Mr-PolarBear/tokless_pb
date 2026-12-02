@@ -15,8 +15,8 @@ function printHelp() {
 Usage:
   tokless install [--target agy|claude|codex|all] [--with-guard] [--copy]
   tokless uninstall [--target agy|claude|codex|all]
-  tokless skeleton <file-or-dir> [--depth <N>] [--exclude <dirs>] [--symbol <query>] [--line-numbers] [--all] [--map] [--json]
-  tokless slice <file-or-dir#symbol | file-or-dir> [symbol] [--line-numbers] [--depth <N>] [--exclude <dirs>] [--all] [--json]
+  tokless skeleton <file-or-dir> [--depth <N>] [--exclude <dirs>] [--no-gitignore] [--symbol <query>] [--line-numbers] [--all] [--map] [--json]
+  tokless slice <file-or-dir#symbol | file-or-dir> [symbol] [--line-numbers] [--depth <N>] [--exclude <dirs>] [--no-gitignore] [--all] [--json]
   tokless audit <list|session|compare|project> [args...] [--json]
   tokless --version | -v
   tokless --help | -h
@@ -37,13 +37,14 @@ function printSliceHelp() {
   console.log(`tokless slice - Extract exact function/class/method/section source code by symbol name (single file or directory)
 
 Usage:
-  tokless slice <file-or-dir>#<symbol> [--line-numbers] [--depth <N>] [--exclude <dirs>] [--all] [--json]
-  tokless slice <file-or-dir> <symbol> [--line-numbers] [--depth <N>] [--exclude <dirs>] [--all] [--json]
+  tokless slice <file-or-dir>#<symbol> [--line-numbers] [--depth <N>] [--exclude <dirs>] [--no-gitignore] [--all] [--json]
+  tokless slice <file-or-dir> <symbol> [--line-numbers] [--depth <N>] [--exclude <dirs>] [--no-gitignore] [--all] [--json]
 
 Options:
   --line-numbers, -n   Prefix each sliced source line with its 1-based line number
   --depth <N>          Max directory traversal depth when targeting a directory (default: unlimited)
   --exclude <dirs>     Extra directory names or relative paths to exclude (comma-separated, repeatable)
+  --no-gitignore       Ignore .gitignore rules while keeping built-in ignores (node_modules, .git, etc.)
   --all                Expand all matched slices in directory mode (default lists matches if >3 or >200 lines)
   --json               Output structured JSON result
   -h, --help           Show this help message
@@ -62,6 +63,7 @@ function runSliceSubcommand(args) {
   let lineNumbers = false;
   let all = false;
   let depth = null;
+  let respectGitignore = true;
   const exclude = [];
   const positionals = [];
   let explicitSymbol = null;
@@ -76,6 +78,8 @@ function runSliceSubcommand(args) {
       lineNumbers = true;
     } else if (arg === '--all') {
       all = true;
+    } else if (arg === '--no-gitignore') {
+      respectGitignore = false;
     } else if (arg === '--symbol' || arg === '-s') {
       if (args[i + 1] !== undefined) {
         explicitSymbol = args[i + 1];
@@ -133,6 +137,7 @@ function runSliceSubcommand(args) {
       lineNumbers,
       all,
       exclude,
+      respectGitignore,
     };
     if (depth !== null) {
       sliceOpts.depth = depth;

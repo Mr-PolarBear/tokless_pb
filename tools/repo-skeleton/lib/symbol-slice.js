@@ -12,15 +12,24 @@ const DEFAULT_MAX_INLINE_LINES = 200;
 
 function stripMarkdownDecorations(text) {
   if (!text) return '';
-  return String(text)
-    .replace(/`([^`]*)`/g, '$1')
+  // 陷阱: 必须先单趟保护反引号行内代码与反斜杠转义（且还原必须用回调防 $&/$1 特殊替换模式），
+  // 再按 CommonMark 词边界剥离 _/__ 强调符，避免破坏 snake_case / SCREAMING_SNAKE_CASE 标识符
+  const protectedSpans = [];
+  let s = String(text).replace(/`([^`]*)`|\\([\\`*_{}\[\]()#+\-.!])/g, (_, code, escaped) => {
+    const idx = protectedSpans.length;
+    protectedSpans.push(code !== undefined ? code : escaped);
+    return `\x00${idx}\x00`;
+  });
+  s = s
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/\*([^*]+)\*/g, '$1')
-    .replace(/__([^_]+)__/g, '$1')
-    .replace(/_([^_]+)_/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .replace(/(?<![A-Za-z0-9_])__([^_\n]+)__(?![A-Za-z0-9_])/g, '$1')
+    .replace(/(?<![A-Za-z0-9_])_([^_\n]+)_(?![A-Za-z0-9_])/g, '$1');
+  if (protectedSpans.length > 0) {
+    s = s.replace(/\x00(\d+)\x00/g, (_, idx) => protectedSpans[Number(idx)]);
+  }
+  return s.replace(/\s+/g, ' ').trim();
 }
 
 function normalizeSymbolQuery(rawQuery, options = {}) {
@@ -256,6 +265,26 @@ function buildQualifiedItems(items, ext = '') {
       aliases.add(bareFull.join('.'));
     }
 
+    const primaryAliases = [...aliases].filter(Boolean);
+    const extraShortAliases = [];
+    const extraQualifiedAliases = [];
+    if (Array.isArray(item.extraAliases)) {
+      for (let ei = 0; ei < item.extraAliases.length; ei++) {
+        const ea = String(item.extraAliases[ei] || '').trim();
+        if (!ea || aliases.has(ea)) continue;
+        extraShortAliases.push(ea);
+        aliases.add(ea);
+        if (parentSegments.length > 0) {
+          const eaFull = [...parentSegments, ea];
+          const eaDot = eaFull.join('.');
+          const eaColon = eaFull.join('::');
+          extraQualifiedAliases.push(eaDot, eaColon);
+          aliases.add(eaDot);
+          aliases.add(eaColon);
+        }
+      }
+    }
+
     scopeStack.push({
       depth,
       kind: item.kind,
@@ -268,6 +297,9 @@ function buildQualifiedItems(items, ext = '') {
       parents: fullSegments.slice(0, -1),
       segments: fullSegments,
       qualifiedName,
+      primaryAliases,
+      extraShortAliases,
+      extraQualifiedAliases,
       aliases: [...aliases].filter(Boolean),
     };
   });
@@ -318,7 +350,8 @@ function matchQualifiedItemsWithTier(qualifiedItems, rawQuery, ext = '') {
     const querySegs = splitHierarchySegments(query, isMarkdown);
 
     matched = qualifiedItems.filter((item) => {
-      if (item.aliases.includes(query)) return true;
+      const primary = item.primaryAliases || item.aliases;
+      if (primary.includes(query)) return true;
       return (
         item.segments.length === querySegs.length &&
         segmentsSuffixMatch(item.segments, querySegs, false, false)
@@ -331,6 +364,11 @@ function matchQualifiedItemsWithTier(qualifiedItems, rawQuery, ext = '') {
         (item) =>
           item.segments.length === querySegs.length &&
           segmentsSuffixMatch(item.segments, querySegs, false, true)
+      );
+      if (matched.length > 0) tier = 2;
+    } else if (matched.length === 0) {
+      matched = qualifiedItems.filter(
+        (item) => Array.isArray(item.extraQualifiedAliases) && item.extraQualifiedAliases.includes(query)
       );
       if (matched.length > 0) tier = 2;
     }
@@ -375,6 +413,11 @@ function matchQualifiedItemsWithTier(qualifiedItems, rawQuery, ext = '') {
       const cleanQuery = stripMarkdownDecorations(query);
       matched = qualifiedItems.filter((item) => item.cleanName === cleanQuery);
       if (matched.length > 0) tier = 2;
+    } else if (matched.length === 0) {
+      matched = qualifiedItems.filter(
+        (item) => Array.isArray(item.extraShortAliases) && item.extraShortAliases.includes(query)
+      );
+      if (matched.length > 0) tier = 2;
     }
 
     if (matched.length === 0) {
@@ -383,6 +426,12 @@ function matchQualifiedItemsWithTier(qualifiedItems, rawQuery, ext = '') {
       matched = qualifiedItems.filter((item) => {
         if (item.name && item.name.toLowerCase() === qLower) return true;
         if (item.shortName && item.shortName.toLowerCase() === qLower) return true;
+        if (
+          Array.isArray(item.extraShortAliases) &&
+          item.extraShortAliases.some((a) => a.toLowerCase() === qLower)
+        ) {
+          return true;
+        }
         if (isMarkdown && item.cleanName && item.cleanName.toLowerCase() === cleanQLower) {
           return true;
         }
@@ -730,7 +779,9 @@ function extractPrefilterNeedle(rawQuery) {
   if (!q) return '';
   const segs = splitHierarchySegments(q, false);
   const lastSeg = segs.length > 0 ? segs[segs.length - 1] : q;
-  const cleaned = stripMarkdownDecorations(lastSeg)
+  // 陷阱: 纯代码标识符（含 __init__ / _private_fn_ / Can_Ip_Init）不走 Markdown 装饰清洗，防误剥下划线导致假阴性或剪枝退化
+  const isPlainIdentifierLike = !/[\s`*\[\]\\]/.test(lastSeg);
+  const cleaned = (isPlainIdentifierLike ? lastSeg : stripMarkdownDecorations(lastSeg))
     .replace(/^[#~]+/, '')
     .replace(/\(\s*\)$/, '')
     .trim();
@@ -898,6 +949,7 @@ function searchDirectorySymbols(resolvedDir, rawQuery, options = {}) {
   let scannedFiles = 0;
   let parsedFiles = 0;
   let prefilterSkippedFiles = 0;
+  let prefilterMiss = 0;
   let skippedOversizeFiles = 0;
   const oversizeFiles = [];
   const skippedForPass2 = [];
@@ -905,6 +957,60 @@ function searchDirectorySymbols(resolvedDir, rawQuery, options = {}) {
 
   let bestTier = Infinity;
   let bestMatches = [];
+
+  function pushMatches(entry, tier, items) {
+    if (tier < bestTier) {
+      bestTier = tier;
+      bestMatches = [];
+    }
+    if (tier === bestTier) {
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        bestMatches.push({
+          relPath: entry.relPath,
+          filePath: entry.fullPath,
+          ext: entry.ext,
+          kind: it.kind,
+          name: it.name,
+          qualifiedName: it.qualifiedName,
+          signature: it.signature,
+          startLine: it.startLine,
+          endLine: it.endLine,
+          lineCount: Math.max(0, it.endLine - it.startLine + 1),
+          depth: it.depth || 0,
+          ...(typeof it.level === 'number' ? { level: it.level } : {}),
+        });
+      }
+    }
+  }
+
+  function buildFoundResult() {
+    bestMatches.sort(
+      (a, b) =>
+        a.relPath.localeCompare(b.relPath) ||
+        a.startLine - b.startLine ||
+        (a.depth || 0) - (b.depth || 0)
+    );
+    const matchedFileCount = new Set(bestMatches.map((m) => m.relPath)).size;
+    const totalSliceLines = bestMatches.reduce((sum, m) => sum + m.lineCount, 0);
+    const elapsedMs = Number((performance.now() - t0).toFixed(2));
+    return {
+      found: true,
+      query,
+      matchTier: bestTier,
+      matches: bestMatches,
+      matchedFileCount,
+      totalSliceLines,
+      scannedFiles,
+      parsedFiles,
+      prefilterSkippedFiles,
+      prefilterMiss,
+      skippedOversizeFiles,
+      oversizeFiles,
+      suggestions: [],
+      elapsedMs,
+    };
+  }
 
   walkDirectory(resolvedDir, {
     maxDepth,
@@ -945,29 +1051,7 @@ function searchDirectorySymbols(resolvedDir, rawQuery, options = {}) {
       const { tier, items } = matchQualifiedItemsWithTier(qualifiedItems, rawQuery, entry.ext);
 
       if (items.length > 0) {
-        if (tier < bestTier) {
-          bestTier = tier;
-          bestMatches = [];
-        }
-        if (tier === bestTier) {
-          for (let i = 0; i < items.length; i++) {
-            const it = items[i];
-            bestMatches.push({
-              relPath: entry.relPath,
-              filePath: entry.fullPath,
-              ext: entry.ext,
-              kind: it.kind,
-              name: it.name,
-              qualifiedName: it.qualifiedName,
-              signature: it.signature,
-              startLine: it.startLine,
-              endLine: it.endLine,
-              lineCount: Math.max(0, it.endLine - it.startLine + 1),
-              depth: it.depth || 0,
-              ...(typeof it.level === 'number' ? { level: it.level } : {}),
-            });
-          }
-        }
+        pushMatches(entry, tier, items);
       } else if (bestMatches.length === 0 && qualifiedItems.length > 0) {
         collectDirectorySuggestions(suggestionPool, query, qualifiedItems, entry);
       }
@@ -975,33 +1059,26 @@ function searchDirectorySymbols(resolvedDir, rawQuery, options = {}) {
   });
 
   if (bestMatches.length > 0) {
-    bestMatches.sort(
-      (a, b) =>
-        a.relPath.localeCompare(b.relPath) ||
-        a.startLine - b.startLine ||
-        (a.depth || 0) - (b.depth || 0)
-    );
-    const matchedFileCount = new Set(bestMatches.map((m) => m.relPath)).size;
-    const totalSliceLines = bestMatches.reduce((sum, m) => sum + m.lineCount, 0);
-    const elapsedMs = Number((performance.now() - t0).toFixed(2));
-    return {
-      found: true,
-      query,
-      matchTier: bestTier,
-      matches: bestMatches,
-      matchedFileCount,
-      totalSliceLines,
-      scannedFiles,
-      parsedFiles,
-      prefilterSkippedFiles,
-      skippedOversizeFiles,
-      oversizeFiles,
-      suggestions: [],
-      elapsedMs,
-    };
+    return buildFoundResult();
   }
 
-  // 0-hit Pass 2: collect cross-file typo/rename suggestions without bloating the hit path
+  function inspectPass2File(entry, content) {
+    const lines = splitLines(content);
+    const rawItems = parseRawSkeletonItems(lines, entry.ext, options);
+    const qualifiedItems = buildQualifiedItems(rawItems, entry.ext);
+    const { tier, items } = matchQualifiedItemsWithTier(qualifiedItems, rawQuery, entry.ext);
+    // 纵深防御: 若 Pass 2 在被 prefilter 跳过的文件里拿到精确命中（代码 tier 1 / Markdown tier <= 2），直接升级为 found:true
+    const isExactFallback =
+      items.length > 0 && (tier === 1 || (tier === 2 && getLanguageDir(entry.ext) === 'markdown'));
+    if (isExactFallback) {
+      prefilterMiss++;
+      pushMatches(entry, tier, items);
+    } else if (bestMatches.length === 0 && qualifiedItems.length > 0) {
+      collectDirectorySuggestions(suggestionPool, query, qualifiedItems, entry);
+    }
+  }
+
+  // 0-hit Pass 2: collect cross-file typo/rename suggestions and rescue any exact hit missed by prefilter
   const probes = extractFuzzyProbes(rawQuery);
   const unprobedFiles = [];
   for (let i = 0; i < skippedForPass2.length; i++) {
@@ -1014,13 +1091,14 @@ function searchDirectorySymbols(resolvedDir, rawQuery, options = {}) {
     }
     const contentLower = content.toLowerCase();
     if (probes.length === 0 || probes.some((p) => contentLower.includes(p))) {
-      const lines = splitLines(content);
-      const rawItems = parseRawSkeletonItems(lines, entry.ext, options);
-      const qualifiedItems = buildQualifiedItems(rawItems, entry.ext);
-      collectDirectorySuggestions(suggestionPool, query, qualifiedItems, entry);
+      inspectPass2File(entry, content);
     } else {
       unprobedFiles.push(entry);
     }
+  }
+
+  if (bestMatches.length > 0) {
+    return buildFoundResult();
   }
 
   if (suggestionPool.length === 0 && unprobedFiles.length > 0 && unprobedFiles.length <= 100) {
@@ -1032,11 +1110,12 @@ function searchDirectorySymbols(resolvedDir, rawQuery, options = {}) {
       } catch (_) {
         continue;
       }
-      const lines = splitLines(content);
-      const rawItems = parseRawSkeletonItems(lines, entry.ext, options);
-      const qualifiedItems = buildQualifiedItems(rawItems, entry.ext);
-      collectDirectorySuggestions(suggestionPool, query, qualifiedItems, entry);
+      inspectPass2File(entry, content);
     }
+  }
+
+  if (bestMatches.length > 0) {
+    return buildFoundResult();
   }
 
   const suggestions = finalizeDirectorySuggestions(suggestionPool, maxSuggestions);
@@ -1051,6 +1130,7 @@ function searchDirectorySymbols(resolvedDir, rawQuery, options = {}) {
     scannedFiles,
     parsedFiles,
     prefilterSkippedFiles,
+    prefilterMiss,
     skippedOversizeFiles,
     oversizeFiles,
     suggestions,
@@ -1074,6 +1154,7 @@ function locateDirectorySymbol(resolvedDir, rawQuery, options = {}) {
     scannedFiles: res.scannedFiles,
     parsedFiles: res.parsedFiles,
     prefilterSkippedFiles: res.prefilterSkippedFiles,
+    prefilterMiss: res.prefilterMiss,
     skippedOversizeFiles: res.skippedOversizeFiles,
     oversizeFiles: res.oversizeFiles,
     matches: res.matches,
@@ -1121,6 +1202,7 @@ function sliceDirectorySymbol(resolvedDir, rawQuery, options = {}) {
       scannedFiles: res.scannedFiles,
       parsedFiles: res.parsedFiles,
       prefilterSkippedFiles: res.prefilterSkippedFiles,
+      prefilterMiss: res.prefilterMiss,
       skippedOversizeFiles: res.skippedOversizeFiles,
       oversizeFiles: res.oversizeFiles,
       matches: [],
@@ -1170,6 +1252,7 @@ function sliceDirectorySymbol(resolvedDir, rawQuery, options = {}) {
       scannedFiles: res.scannedFiles,
       parsedFiles: res.parsedFiles,
       prefilterSkippedFiles: res.prefilterSkippedFiles,
+      prefilterMiss: res.prefilterMiss,
       skippedOversizeFiles: res.skippedOversizeFiles,
       oversizeFiles: res.oversizeFiles,
       matches: expandedMatches,
@@ -1198,6 +1281,7 @@ function sliceDirectorySymbol(resolvedDir, rawQuery, options = {}) {
     scannedFiles: res.scannedFiles,
     parsedFiles: res.parsedFiles,
     prefilterSkippedFiles: res.prefilterSkippedFiles,
+    prefilterMiss: res.prefilterMiss,
     skippedOversizeFiles: res.skippedOversizeFiles,
     oversizeFiles: res.oversizeFiles,
     matches: res.matches,
@@ -1325,6 +1409,8 @@ function sliceSymbol(filePathOrTarget, symbolQuery, options = {}) {
 }
 
 module.exports = {
+  stripMarkdownDecorations,
+  extractPrefilterNeedle,
   normalizeSymbolQuery,
   parseSliceTarget,
   buildQualifiedItems,

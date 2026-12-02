@@ -64,8 +64,8 @@ Antigravity 本地账单体检与前后对比工具 (agy-audit CLI · 0 Token �
   node cli.js compare <id_or_path_before> <id_or_path_after> [--source all|cli|app|ide] [--data-dir <path>] [--json]
     对比两个会话的量化指标、缓存命中率与节省比例 (%)，支持 latest~1 latest。
 
-  node cli.js project <dirPath> [--json]
-    检查目标项目的常驻规则（.agents/.agent/_agents/_agent）与 Skill 肥胖度，并估算全局/工作区 MCP 与工具底座空载税。
+  node cli.js project <dirPath> [--home <path>] [--json]
+    检查目标项目的常驻规则（.agents/.agent/_agents/_agent）与 Skill 肥胖度、估算全局/工作区 MCP 与工具底座空载税，并体检 Antigravity >= 1.5.17 自定义 Agent 4x 扣额雷区。
 
 示例:
   node tools/agy-audit/cli.js list --source cli

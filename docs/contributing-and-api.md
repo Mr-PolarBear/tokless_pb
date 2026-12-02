@@ -18,7 +18,7 @@ const {
   listSessions,            // 列出本地 Antigravity 会话（支持 source: 'cli' | 'app' | 'ide' | 'all'）
   analyzeSession,          // 解析单次会话账单、模型切换缓存断层与峰值水位（支持 'latest'）
   compareSessions,         // 对比两个会话的前后量化账单（支持 'latest~1', 'latest'）
-  auditProject,            // 透视项目常驻规则、Skill 与 MCP / 工具底座 Token 账单
+  auditProject,            // 透视项目常驻规则、Skill、MCP / 工具底座 Token 账单与 Antigravity 4x 雷区
 } = require('tokless');
 
 // 1. 提取目录或单文件骨架（自动遵守 .gitignore，支持自定义排除目录）
@@ -51,7 +51,7 @@ const verdict = evaluateReadGuard({
 
 各宿主的安装与卸载逻辑完全解耦在 [`targets/`](../targets/) 目录下，每个宿主只需一个独立的百行级适配器文件：
 
-- [`targets/antigravity.js`](../targets/antigravity.js) — Google Antigravity 插件、钩子与净身角色挂载
+- [`targets/antigravity.js`](../targets/antigravity.js) — Google Antigravity 插件、技能/规则与可选钩子挂载（默认停装并自动清理旧版 `agents/`）
 - [`targets/claude-code.js`](../targets/claude-code.js) — Claude Code `~/.claude/settings.json` 无损合并与技能挂载（**推荐新增适配时优先参考**）
 - [`targets/codex.js`](../targets/codex.js) — OpenAI Codex CLI 技能挂载
 

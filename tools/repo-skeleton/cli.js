@@ -18,11 +18,12 @@ function printUsage() {
 
 用法:
   node cli.js <文件路径> [--symbol <符号或章节名>] [--line-numbers] [--map] [--json]
-  node cli.js <目录路径> [--symbol <符号或章节名>] [--line-numbers] [--all] [--depth <深度>] [--exclude <dir1,dir2>] [--map] [--json]
+  node cli.js <目录路径> [--symbol <符号或章节名>] [--line-numbers] [--all] [--depth <深度>] [--exclude <dir1,dir2>] [--no-gitignore] [--map] [--json]
 
 选项:
   --depth <N>        目录扫描最大深度（常规默认: 2，--map 默认: 8，--symbol 目录模式默认不限深度；自动遵守 .gitignore 并排除 node_modules/.git/dist/build/exports/.next/.nuxt/target/__pycache__/.venv/venv/coverage/.turbo/Objects/Listings/.cache/.clangd/cmake-build-*）
   --exclude <dirs>   额外排除的目录名或相对路径（逗号分隔，可重复传入）
+  --no-gitignore     忽略 .gitignore 规则（仅关闭 .gitignore，node_modules/.git 等默认硬忽略仍生效）
   --symbol <query>   按符号/方法/章节名精确提取单文件或跨目录源码切片（支持 Class.method、Type::fn、Parent > Child，未命中自动返回候选建议）
   --line-numbers     切片输出时每行附带源码行号（配合 --symbol 使用）
   --all              跨目录 --symbol 多处命中时强制展开全部源码切片（默认 >3 处或 >200 行自动切换为全量导航清单）
@@ -41,6 +42,7 @@ function parseArgs(argv) {
   let map = false;
   let json = false;
   let help = false;
+  let respectGitignore = true;
   const exclude = [];
 
   for (let i = 0; i < args.length; i++) {
@@ -55,6 +57,8 @@ function parseArgs(argv) {
       lineNumbers = true;
     } else if (arg === '--all') {
       all = true;
+    } else if (arg === '--no-gitignore') {
+      respectGitignore = false;
     } else if (arg === '--symbol' || arg === '-s') {
       const next = args[i + 1];
       if (next !== undefined) {
@@ -103,13 +107,25 @@ function parseArgs(argv) {
     map,
     json,
     help,
+    respectGitignore,
     exclude,
   };
 }
 
 function main() {
-  const { target, symbol, lineNumbers, all, depth, explicitDepth, map, json, help, exclude } =
-    parseArgs(process.argv);
+  const {
+    target,
+    symbol,
+    lineNumbers,
+    all,
+    depth,
+    explicitDepth,
+    map,
+    json,
+    help,
+    respectGitignore,
+    exclude,
+  } = parseArgs(process.argv);
 
   if (help || !target) {
     printUsage();
@@ -139,6 +155,7 @@ function main() {
       lineNumbers,
       all,
       exclude,
+      respectGitignore,
     };
     if (explicitDepth !== null) {
       sliceOpts.depth = explicitDepth;
@@ -156,7 +173,7 @@ function main() {
   }
 
   if (map) {
-    const result = generateRepoMap(resolved, { depth, exclude });
+    const result = generateRepoMap(resolved, { depth, exclude, respectGitignore });
     if (json) {
       console.log(JSON.stringify(result, null, 2));
       return;
@@ -185,7 +202,7 @@ function main() {
   }
 
   if (stat.isDirectory()) {
-    const result = scanDirectorySkeleton(resolved, { depth, exclude });
+    const result = scanDirectorySkeleton(resolved, { depth, exclude, respectGitignore });
     const elapsedMs = Number((performance.now() - t0).toFixed(2));
 
     if (json) {

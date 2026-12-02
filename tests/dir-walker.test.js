@@ -1,10 +1,14 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+
+const TOKLESS_BIN = path.resolve(__dirname, '..', 'bin', 'tokless.js');
+const SKELETON_CLI = path.resolve(__dirname, '..', 'tools', 'repo-skeleton', 'cli.js');
 
 const {
   IGNORED_DIRS,
@@ -259,5 +263,86 @@ test('dir-walker: prevents symlink/junction infinite cycles while allowing symli
       linkedRes.files.map((f) => f.relPath).sort(),
       ['src/app.js', 'sub/nested.js']
     );
+  });
+});
+
+test('CLI --no-gitignore includes gitignored files while keeping hard-ignored dirs (node_modules, .git) excluded', () => {
+  withTempDir('tokless-no-gitignore-cli-', (dir) => {
+    writeFiles(dir, {
+      '.git/HEAD': 'ref: refs/heads/main\n',
+      '.git/hooks/gitHook.js': 'function insideGitDir() { return 1; }\n',
+      '.gitignore': 'generated/\n*.gen.c\n',
+      'src/app.js': 'function appMain() { return 1; }\n',
+      'generated/auto_cfg.c': 'int AutoCfgInit(void) { return 42; }\n',
+      'src/table.gen.c': 'int GenTableLoad(void) { return 7; }\n',
+      'node_modules/dep/index.js': 'function insideNodeModules() { return 99; }\n',
+    });
+
+    // 1. Default CLI respects .gitignore
+    const defaultSkel = spawnSync(process.execPath, [TOKLESS_BIN, 'skeleton', dir, '--depth', '4', '--json'], {
+      encoding: 'utf8',
+    });
+    assert.equal(defaultSkel.status, 0, defaultSkel.stderr);
+    const defaultFiles = JSON.parse(defaultSkel.stdout).files.map((f) => f.relPath);
+    assert.deepEqual(defaultFiles, ['src/app.js']);
+
+    // 2. tokless skeleton --no-gitignore scans gitignored files, still skips node_modules and .git
+    const noGiSkel = spawnSync(
+      process.execPath,
+      [TOKLESS_BIN, 'skeleton', dir, '--depth', '4', '--no-gitignore', '--json'],
+      { encoding: 'utf8' }
+    );
+    assert.equal(noGiSkel.status, 0, noGiSkel.stderr);
+    const noGiFiles = JSON.parse(noGiSkel.stdout).files.map((f) => f.relPath).sort();
+    assert.deepEqual(noGiFiles, ['generated/auto_cfg.c', 'src/app.js', 'src/table.gen.c']);
+
+    // 3. --map --no-gitignore behaves identically
+    const noGiMap = spawnSync(
+      process.execPath,
+      [SKELETON_CLI, dir, '--map', '--no-gitignore', '--json'],
+      { encoding: 'utf8' }
+    );
+    assert.equal(noGiMap.status, 0, noGiMap.stderr);
+    const noGiMapFiles = JSON.parse(noGiMap.stdout).files.map((f) => f.relPath).sort();
+    assert.deepEqual(noGiMapFiles, ['generated/auto_cfg.c', 'src/app.js', 'src/table.gen.c']);
+
+    // 4. tokless slice: default misses gitignored symbol, --no-gitignore finds it, node_modules stays excluded
+    const defaultSlice = spawnSync(process.execPath, [TOKLESS_BIN, 'slice', dir, 'AutoCfgInit'], {
+      encoding: 'utf8',
+    });
+    assert.equal(defaultSlice.status, 2);
+
+    const noGiSlice = spawnSync(
+      process.execPath,
+      [TOKLESS_BIN, 'slice', dir, 'AutoCfgInit', '--no-gitignore', '--json'],
+      { encoding: 'utf8' }
+    );
+    assert.equal(noGiSlice.status, 0, noGiSlice.stderr);
+    const sliceJson = JSON.parse(noGiSlice.stdout);
+    assert.equal(sliceJson.found, true);
+    assert.equal(sliceJson.matches[0].relPath, 'generated/auto_cfg.c');
+
+    const nmSlice = spawnSync(
+      process.execPath,
+      [TOKLESS_BIN, 'slice', dir, 'insideNodeModules', '--no-gitignore'],
+      { encoding: 'utf8' }
+    );
+    assert.equal(nmSlice.status, 2);
+
+    const gitDirSlice = spawnSync(
+      process.execPath,
+      [TOKLESS_BIN, 'slice', dir, 'insideGitDir', '--no-gitignore'],
+      { encoding: 'utf8' }
+    );
+    assert.equal(gitDirSlice.status, 2);
+
+    // 5. Help outputs mention --no-gitignore
+    const sliceHelp = spawnSync(process.execPath, [TOKLESS_BIN, 'slice', '--help'], { encoding: 'utf8' });
+    assert.equal(sliceHelp.status, 0);
+    assert.ok(sliceHelp.stdout.includes('--no-gitignore'));
+
+    const skelHelp = spawnSync(process.execPath, [SKELETON_CLI, '--help'], { encoding: 'utf8' });
+    assert.equal(skelHelp.status, 0);
+    assert.ok(skelHelp.stdout.includes('--no-gitignore'));
   });
 });

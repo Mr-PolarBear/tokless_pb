@@ -9,11 +9,13 @@ const {
   linkOrCopyDir,
   resolveNodeBinary,
   quoteCommandBinary,
+  resolvePackageVersion,
 } = require('./shared');
 
 const PLUGIN_NAME = 'agy-tokless';
 const ROOT_FILES = ['plugin.json', 'hooks.json', 'package.json', 'index.js', 'README.md', 'LICENSE'];
-const LINK_DIRS = ['rules', 'skills', 'agents', 'scripts', 'tools', 'lib', 'sidecars'];
+// 陷阱: 不挂载 agents/，避免触发 Antigravity CLI >= 1.5.17 自定义 Agent 4 倍扣额计费 (#1890)
+const LINK_DIRS = ['rules', 'skills', 'scripts', 'tools', 'lib', 'sidecars'];
 
 /**
  * 将已安装 sidecars 目录下各 sidecar.json 中的 `"command": "node"` 替换为当前绝对 node 路径
@@ -87,13 +89,27 @@ function install(options = {}) {
   const targetDir = path.join(pluginsBaseDir, PLUGIN_NAME);
   fs.mkdirSync(pluginsBaseDir, { recursive: true });
 
+  const staleAgentsPath = path.join(targetDir, 'agents');
+  let cleanedStaleAgents = fs.existsSync(staleAgentsPath);
+  if (!cleanedStaleAgents) {
+    try {
+      fs.lstatSync(staleAgentsPath);
+      cleanedStaleAgents = true;
+    } catch (err) {
+      if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') throw err;
+    }
+  }
+
   // 陷阱: Windows 下正在运行的 sidecar 进程会锁定 sidecars/<id> 目录导致 rmdir 报 EBUSY；
-  // 遇到占用时自动降级为就地覆写更新，避免中断安装留下残缺目录。
+  // 遇到占用时自动降级为就地覆写更新，并显式清理旧版残留 agents/ 避免触发 4x 计费。
   try {
     removePathSafe(targetDir);
   } catch (err) {
     if (!err || (err.code !== 'EBUSY' && err.code !== 'EPERM')) {
       throw err;
+    }
+    if (cleanedStaleAgents) {
+      removePathSafe(staleAgentsPath);
     }
   }
   // 陷阱: Antigravity Go 插件扫描器 os.ReadDir 会跳过根目录软链/Junction，根级必须用真实目录
@@ -133,9 +149,11 @@ function install(options = {}) {
   }
   patchInstalledSidecarsNodeBinary(path.join(targetDir, 'sidecars'));
 
+  const version = resolvePackageVersion(sourceDir);
+
   if (!options.silent) {
     console.log('');
-    console.log(`[tokless:antigravity] 已安装至 ${targetDir}`);
+    console.log(`[tokless:antigravity] 已安装 v${version} 至 ${targetDir}`);
     console.log(`   插件源目录 : ${sourceDir}`);
     console.log(`   清单文件   : ${copiedFiles.join(', ')}`);
     console.log(
@@ -146,14 +164,25 @@ function install(options = {}) {
         .map(([k, v]) => `${k}[${v}]`)
         .join(', ')}`
     );
+    if (cleanedStaleAgents) {
+      console.log(
+        '   自定义角色 : 已自动清理旧版内置 agents/ 目录（避开 Antigravity CLI >= 1.5.17 自定义 Agent 4 倍扣额坑，详见 #1890）；建议坚持使用默认 Agent + agy mcp disable <name> 关闲置 MCP'
+      );
+    } else {
+      console.log(
+        '   自定义角色 : 默认不挂载 agents/（防 Antigravity >= 1.5.17 自定义 Agent 4x 扣额）'
+      );
+    }
   }
 
   return {
     target: 'antigravity',
+    version,
     targetDir,
     copiedFiles,
     withGuard,
     dirModes,
+    cleanedStaleAgents,
   };
 }
 

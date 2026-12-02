@@ -1003,9 +1003,20 @@ function parseCCpp(lines, ext = '.c', options = {}) {
     if (/^typedef\b/.test(headerNoAttr)) {
       let aliasName = 'typedef';
       let sig = '';
+      let extraAliases = null;
       if (range.hasBlock) {
         const aliasMatch = tailClean.match(/\**\s*([A-Za-z_]\w*)(?:\s*\[[^\]]*\])?(?:\s*,|$)/);
         if (aliasMatch) aliasName = aliasMatch[1];
+        const tagKeywordMatch = headerNoAttr.match(
+          /^typedef\s+(?:const\s+|volatile\s+)?(?:struct|union|enum(?:\s+class|\s+struct)?)\s+([\s\S]+)$/
+        );
+        if (tagKeywordMatch) {
+          const afterKw = stripCCppAttributes(tagKeywordMatch[1]).trim();
+          const tagIdMatch = afterKw.match(/^([A-Za-z_]\w*)\b/);
+          if (tagIdMatch && tagIdMatch[1] !== aliasName) {
+            extraAliases = [tagIdMatch[1]];
+          }
+        }
         const suffix = tailClean ? `{ ... } ${tailClean}` : '{ ... }';
         sig = buildCCppSignature(analyzed, i, range, suffix);
       } else {
@@ -1028,6 +1039,7 @@ function parseCCpp(lines, ext = '.c', options = {}) {
         startLine: i + 1 + lineOffset,
         endLine: range.endIdx + 1 + lineOffset,
         depth: currentDepth,
+        ...(extraAliases ? { extraAliases } : {}),
       });
       i = range.endIdx;
       continue;

@@ -92,6 +92,23 @@ function quoteCommandBinary(binPath) {
   return `"${String(binPath).replace(/"/g, '\\"')}"`;
 }
 
+function resolvePackageVersion(sourceDir) {
+  const candidates = [];
+  if (sourceDir) {
+    candidates.push(path.join(sourceDir, 'package.json'));
+  }
+  candidates.push(path.resolve(__dirname, '..', 'package.json'));
+  for (const pkgPath of candidates) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+      if (parsed && typeof parsed.version === 'string' && parsed.version.trim()) {
+        return parsed.version.trim();
+      }
+    } catch (_) {}
+  }
+  return 'unknown';
+}
+
 module.exports = {
   resolveHomeDir,
   shouldForceCopy,
@@ -100,4 +117,5 @@ module.exports = {
   linkOrCopyDir,
   resolveNodeBinary,
   quoteCommandBinary,
+  resolvePackageVersion,
 };

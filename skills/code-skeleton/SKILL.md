@@ -18,8 +18,8 @@ description: 提取代码文件或目录的紧凑语法骨架（含类名、函�
 全局安装 `tokless` 后直接运行（未命中自动返回候选建议）：
 
 ```bash
-tokless skeleton <目录或文件路径> [--depth 2] [--exclude <dirs>]   # 签名与 [L起-L止] 地图（--map 鸟瞰全仓）
-tokless slice <文件或目录>#<符号> -n [--all] [--depth <N>]           # 单文件或跨目录按符号切片（-n 附行号）
+tokless skeleton <目录或文件路径> [--depth 2] [--exclude <dirs>] [--no-gitignore]   # 签名与 [L起-L止] 地图（--map 鸟瞰全仓）
+tokless slice <文件或目录>#<符号> -n [--all] [--depth <N>] [--no-gitignore]         # 单文件或跨目录按符号切片（-n 附行号）
 ```
 
 未全局安装 CLI 时使用插件绝对路径（Antigravity 不会向常规终端注入 `PLUGIN_ROOT`）：

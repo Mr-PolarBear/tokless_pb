@@ -18,7 +18,7 @@ const {
   listSessions,            // List recent Antigravity sessions (source: 'cli' | 'app' | 'ide' | 'all')
   analyzeSession,          // Dissect session billing, model-switch cache cliffs & peak context ('latest')
   compareSessions,         // A/B compare two sessions ('latest~1', 'latest')
-  auditProject,            // Inspect project rules, skills & MCP/tool schema base token costs
+  auditProject,            // Inspect project rules, skills, MCP/tool base token costs & Antigravity 4x pitfalls
 } = require('tokless');
 
 // 1. Extract [Lstart-Lend] map for a directory with .gitignore support and custom excludes
@@ -51,7 +51,7 @@ const verdict = evaluateReadGuard({
 
 Host integrations live as self-contained adapters under [`targets/`](../targets/):
 
-- [`targets/antigravity.js`](../targets/antigravity.js) — Google Antigravity plugin, hooks, and lean roles
+- [`targets/antigravity.js`](../targets/antigravity.js) — Google Antigravity plugin, skills/rules, and opt-in hook installer (omits & auto-cleans legacy `agents/` by default)
 - [`targets/claude-code.js`](../targets/claude-code.js) — Claude Code `~/.claude/settings.json` non-destructive hook merge + skill (**recommended template for new adapters**)
 - [`targets/codex.js`](../targets/codex.js) — OpenAI Codex CLI skill installer
 

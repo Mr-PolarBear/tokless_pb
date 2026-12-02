@@ -14,7 +14,7 @@
 | :--- | :--- | :--- | :--- |
 | **语义搜索引擎** | IDE 自带 `@Codebase` | 向量/关键词检索，帮 AI 找到“大概在哪个文件” | **只管找路，不管怎么读**。AI 拿到文件名后，下一步依然习惯性无行号盲读（或传 `1-800` 泛区间硬读），顺手把整份一两千行源码塞进上下文。 |
 | **全仓打包器** | `repomix` / `gitingest` | 把整个仓库压成单文件喂给网页聊天框 | 适合无本地工具权限的网页问答；若塞进本地多轮 Agent 会话，相当于第 1 步直接背上几万 Token 包袱。 |
-| **语法骨架与账单透视** | **`tokless`** | **毫秒级零索引出 `[L起-L止]` 骨架 + 可选盲读护栏 + 本地账单体检** | 先用 0 模型 Token 语法骨架定位 `[L起-L止]` 行号再按需切片精读；配合净身角色剥离无关 MCP 底座税，并用本地账单工具透视真实开销。 |
+| **语法骨架与账单透视** | **`tokless`** | **毫秒级零索引出 `[L起-L止]` 骨架 + 可选盲读护栏 + 本地账单体检** | 先用 0 模型 Token 语法骨架定位 `[L起-L止]` 行号再按需切片精读；并用本地账单工具揪出闲置 MCP（配合 `agy mcp disable` 1x 原价关闭）与 4x 计费雷区。 |
 
 `tokless` 与 `@Codebase` 天然互补：`@Codebase` 负责回答“去哪几个文件找”，`tokless` 负责在读取那一刻只让真正要改的那几十行代码进入上下文。
 
@@ -32,11 +32,11 @@ $$\text{累计 Cache Read} \approx \text{平均上下文水位} \times \text{模
 
 ## 二、各工具安装位置与日常接入方式
 
-### 1. 已内置一键挂载的三大工具（`npx tokless install`）
+### 1. 已内置一键挂载的三大工具（`npx tokless@latest install`）
 
 - **Google Antigravity**（`--target agy`）：
-  - **安装位置**：`~/.gemini/config/plugins/agy-tokless/`（挂载 `plugin.json`、`rules/AGENTS.md`、`skills/`、`agents/`；加 `--with-guard` 时额外生成 `hooks.json`）。
-  - **日常使用**：新开对话自动生效——探索大文件时触发 `code-skeleton` 按行号精读；纯写码或只读审查可直接使用 `tokless-coder` / `tokless-reviewer`（CLI 支持 `agy --agent tokless-coder`）剥离外部 MCP 税；查账单时运行 `npx tokless audit session latest`。
+  - **安装位置**：`~/.gemini/config/plugins/agy-tokless/`（挂载 `plugin.json`、`rules/AGENTS.md`、`skills/`；加 `--with-guard` 时额外生成 `hooks.json`）。为避开 Antigravity CLI `>= 1.5.17` 自定义 Agent 4 倍扣额（见 [antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890)），安装器默认不再挂载 `agents/`，且重装/升级时会自动清理老版本遗留的 `agents/` 目录。
+  - **日常使用**：直接在默认 Agent（1x 原价）下新开对话即自动生效——探索大文件时触发 `code-skeleton` 按行号精读或按符号切片；想省外部 MCP 底座税时，先跑 `npx tokless audit project .` 揪出闲置 MCP（同时排查本机 4x 雷区），再执行 `agy mcp disable <name>` 关闭（需要时用 `agy mcp enable <name>` 恢复）；查会话账单时运行 `npx tokless audit session latest`。
 - **Claude Code**（`--target claude`）：
   - **安装位置**：核心脚本存入 `~/.claude/tokless/`，技能写入 `~/.claude/skills/code-skeleton/SKILL.md`；加 `--with-guard` 时将 `Read` 盲读导航钩子无损合并进 `~/.claude/settings.json`（重跑默认安装会自动剥离旧钩子并保留原有配置）。
   - **日常使用**：启动 `claude` 后自动发现 `code-skeleton` 技能；开启 `--with-guard` 后，不带 `offset/limit` 盲读超过 800 行的代码文件会自动收到 `[L起-L止]` 骨架引导。
@@ -46,6 +46,6 @@ $$\text{累计 Cache Read} \approx \text{平均上下文水位} \times \text{模
 
 ### 2. 其他 AI 编程工具（Cursor、Windsurf、Cline、Roo Code、Trae、OpenCode 等）
 
-1. 全局安装 CLI：`npm i -g tokless`（获得全局 `tokless skeleton` 与 `tokless audit project` 命令）；
+1. 全局安装/升级 CLI：`npm i -g tokless@latest`（获得全局 `tokless skeleton` 与 `tokless audit project` 命令）；
 2. 将 [`rules/AGENTS.md`](../rules/AGENTS.md) 中的省流读取规范复制到项目根目录 `AGENTS.md`（或 `.cursor/rules/`、`.windsurfrules`、`.clinerules` 等规则文件）即可立即生效。
-3. 如果你希望为常用编辑器补齐官方 `npx tokless install` 一键挂载，欢迎参考 [扩展开发与 API 指南](./contributing-and-api.md) 提交适配器 PR。
+3. 如果你希望为常用编辑器补齐官方 `npx tokless@latest install` 一键挂载，欢迎参考 [扩展开发与 API 指南](./contributing-and-api.md) 提交适配器 PR。

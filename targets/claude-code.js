@@ -9,6 +9,7 @@ const {
   linkOrCopyDir,
   resolveNodeBinary,
   quoteCommandBinary,
+  resolvePackageVersion,
 } = require('./shared');
 
 const CORE_FILES = ['package.json', 'index.js', 'README.md', 'LICENSE'];
@@ -192,9 +193,11 @@ function install(options = {}) {
     cleanedStaleHook = unmergeClaudeSettings(settingsPath);
   }
 
+  const version = resolvePackageVersion(sourceDir);
+
   if (!options.silent) {
     console.log('');
-    console.log(`[tokless:claude] 已安装核心至 ${coreDir}`);
+    console.log(`[tokless:claude] 已安装 v${version} 核心至 ${coreDir}`);
     console.log(`   技能目录   : ${skillDestDir}`);
     if (withGuard) {
       console.log(`   钩子配置   : ${settingsPath} (已启用 PreToolUse -> Read, >800 行无行号导航)`);
@@ -207,6 +210,7 @@ function install(options = {}) {
 
   return {
     target: 'claude',
+    version,
     coreDir,
     skillDestDir,
     settingsPath,

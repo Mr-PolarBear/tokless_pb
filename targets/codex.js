@@ -7,6 +7,7 @@ const {
   shouldForceCopy,
   removePathSafe,
   linkOrCopyDir,
+  resolvePackageVersion,
 } = require('./shared');
 
 function rewriteCodexSkillDoc(rawSkillMd, cliPath) {
@@ -51,13 +52,16 @@ function install(options = {}) {
     );
   }
 
+  const version = resolvePackageVersion(sourceDir);
+
   if (!options.silent) {
     console.log('');
-    console.log(`[tokless:codex] 已安装 code-skeleton 技能至 ${skillDestDir} (${mode})`);
+    console.log(`[tokless:codex] 已安装 v${version} code-skeleton 技能至 ${skillDestDir} (${mode})`);
   }
 
   return {
     target: 'codex',
+    version,
     skillDestDir,
     mode,
   };

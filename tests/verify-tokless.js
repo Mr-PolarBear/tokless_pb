@@ -649,8 +649,8 @@ function testUnifiedCliAndCrossAgentTargets(tmpDir) {
   const agyPluginDir = path.join(isolatedHome, '.gemini', 'config', 'plugins', 'agy-tokless');
   const agyHooksPath = path.join(agyPluginDir, 'hooks.json');
 
-  // 1) Default install MUST NOT mount PreToolUse hooks.json or Claude Read hook
-  execFileSync(process.execPath, [cliPath, 'install', '--copy'], {
+  // 1) Default install MUST NOT mount PreToolUse hooks.json, agents/ or Claude Read hook
+  const defaultInstallOut = execFileSync(process.execPath, [cliPath, 'install', '--copy'], {
     env: envWithHome,
     encoding: 'utf8',
     stdio: 'pipe'
@@ -658,6 +658,11 @@ function testUnifiedCliAndCrossAgentTargets(tmpDir) {
 
   assert(fs.existsSync(path.join(agyPluginDir, 'plugin.json')));
   assert(!fs.existsSync(agyHooksPath), 'Default install must not generate hooks.json');
+  assert(!fs.existsSync(path.join(agyPluginDir, 'agents')), 'Default Antigravity install must not mount agents/');
+  assert(defaultInstallOut.includes(`[tokless:antigravity] 已安装 v${EXPECTED_VERSION}`), 'Antigravity install log must print version');
+  assert(defaultInstallOut.includes(`[tokless:claude] 已安装 v${EXPECTED_VERSION}`), 'Claude install log must print version');
+  assert(defaultInstallOut.includes(`[tokless:codex] 已安装 v${EXPECTED_VERSION}`), 'Codex install log must print version');
+  assert(defaultInstallOut.includes('默认不挂载 agents/'), 'Default install log must note agents/ is not mounted');
   assert(fs.existsSync(path.join(agyPluginDir, 'tools', 'repo-skeleton', 'lib', 'core', 'registry.js')));
   assert(fs.existsSync(path.join(agyPluginDir, 'tools', 'repo-skeleton', 'lib', 'langs', 'java', 'index.js')));
   assert(fs.existsSync(path.join(claudeDir, 'tokless', 'scripts', 'read-guard-hook.js')));
@@ -713,16 +718,83 @@ function testUnifiedCliAndCrossAgentTargets(tmpDir) {
   assert.strictEqual(claudeDenyJson.hookSpecificOutput.permissionDecision, 'deny');
   assert(claudeDenyJson.hookSpecificOutput.permissionDecisionReason.includes('function sampleTargetFn'));
 
-  // 3) Re-running default install (without --with-guard) MUST automatically purge stale hooks
-  execFileSync(process.execPath, [cliPath, 'install', '--copy'], {
+  // 3) Re-running default install (without --with-guard) MUST automatically purge stale hooks and stale agents/
+  const staleCliAgentsDir = path.join(agyPluginDir, 'agents');
+  fs.mkdirSync(staleCliAgentsDir, { recursive: true });
+  fs.writeFileSync(path.join(staleCliAgentsDir, 'legacy-coder.md'), '# legacy agent\n', 'utf8');
+
+  const reinstallOut = execFileSync(process.execPath, [cliPath, 'install', '--copy'], {
     env: envWithHome,
     encoding: 'utf8',
     stdio: 'pipe'
   });
   assert(!fs.existsSync(agyHooksPath), 'Re-running default install must remove stale Antigravity hooks.json');
+  assert(!fs.existsSync(staleCliAgentsDir), 'Re-running default install must purge stale Antigravity agents/');
+  assert(
+    reinstallOut.includes('已自动清理旧版内置 agents/') &&
+      reinstallOut.includes('#1890') &&
+      reinstallOut.includes('agy mcp disable'),
+    'Reinstall log must report stale agents/ cleanup and #1890 mitigation'
+  );
   const autoCleanedSettings = JSON.parse(fs.readFileSync(claudeSettingsPath, 'utf8'));
   assert.strictEqual(autoCleanedSettings.hooks.PreToolUse.length, 1, 'Re-running default install must remove stale Claude Read hook');
   assert.strictEqual(autoCleanedSettings.hooks.PreToolUse[0].matcher, 'Bash');
+
+  // 3b) Direct Antigravity target install unit assertions (fresh + stale dir + dangling symlink)
+  const antigravityTarget = require(path.join(REPO_ROOT, 'targets', 'antigravity.js'));
+  const agyUnitHome = path.join(tmpDir, 'isolated-agy-agents-home');
+
+  const freshAgyRes = antigravityTarget.install({
+    sourceDir: REPO_ROOT,
+    homeDir: agyUnitHome,
+    copy: true,
+    silent: true
+  });
+  const unitAgyAgentsDir = path.join(freshAgyRes.targetDir, 'agents');
+  assert.strictEqual(fs.existsSync(unitAgyAgentsDir), false, 'Fresh Antigravity install must not create agents/');
+  assert.strictEqual(freshAgyRes.dirModes.agents, undefined, 'Fresh Antigravity install dirModes.agents must be undefined');
+  assert.strictEqual(freshAgyRes.cleanedStaleAgents, false, 'Fresh Antigravity install cleanedStaleAgents must be false');
+
+  fs.mkdirSync(unitAgyAgentsDir, { recursive: true });
+  fs.writeFileSync(path.join(unitAgyAgentsDir, 'legacy-coder.md'), '# legacy agent\n', 'utf8');
+  const upgradedAgyRes = antigravityTarget.install({
+    sourceDir: REPO_ROOT,
+    homeDir: agyUnitHome,
+    copy: true,
+    silent: true
+  });
+  assert.strictEqual(fs.existsSync(unitAgyAgentsDir), false, 'Upgrade reinstall must remove stale agents/ directory');
+  assert.strictEqual(upgradedAgyRes.dirModes.agents, undefined, 'Upgrade reinstall dirModes.agents must be undefined');
+  assert.strictEqual(upgradedAgyRes.cleanedStaleAgents, true, 'Upgrade reinstall must report cleanedStaleAgents === true');
+
+  const idempotentAgyRes = antigravityTarget.install({
+    sourceDir: REPO_ROOT,
+    homeDir: agyUnitHome,
+    copy: true,
+    silent: true
+  });
+  assert.strictEqual(fs.existsSync(unitAgyAgentsDir), false);
+  assert.strictEqual(idempotentAgyRes.cleanedStaleAgents, false, 'Second clean reinstall must report cleanedStaleAgents === false');
+
+  const danglingAgentsTarget = path.join(tmpDir, 'dangling-agents-src');
+  fs.mkdirSync(danglingAgentsTarget, { recursive: true });
+  fs.symlinkSync(
+    danglingAgentsTarget,
+    unitAgyAgentsDir,
+    process.platform === 'win32' ? 'junction' : 'dir'
+  );
+  fs.rmSync(danglingAgentsTarget, { recursive: true, force: true });
+  assert.strictEqual(fs.existsSync(unitAgyAgentsDir), false, 'Dangling link should report existsSync === false');
+  assert.strictEqual(fs.lstatSync(unitAgyAgentsDir).isSymbolicLink(), true, 'Dangling link should still exist via lstatSync');
+
+  const danglingCleanedRes = antigravityTarget.install({
+    sourceDir: REPO_ROOT,
+    homeDir: agyUnitHome,
+    copy: true,
+    silent: true
+  });
+  assert.strictEqual(danglingCleanedRes.cleanedStaleAgents, true, 'Reinstall must detect and clean dangling agents/ link');
+  assert.throws(() => fs.lstatSync(unitAgyAgentsDir), { code: 'ENOENT' });
 
   // 4) Re-enable --with-guard and verify clean uninstall
   execFileSync(process.execPath, [cliPath, 'install', '--with-guard', '--copy'], {

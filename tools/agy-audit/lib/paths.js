@@ -116,6 +116,15 @@ function parseWorkspaceUris(rawUris) {
   }
 }
 
+function tableHasColumn(db, tableName, columnName) {
+  try {
+    const cols = db.prepare(`PRAGMA table_info(${tableName})`).all();
+    return Array.isArray(cols) && cols.some((c) => c && c.name === columnName);
+  } catch (_) {
+    return false;
+  }
+}
+
 function rowToMeta(row) {
   if (!row) return null;
   return {
@@ -125,6 +134,7 @@ function rowToMeta(row) {
     lastModifiedTime: row.last_modified_time,
     stepCount: row.step_count || 0,
     status: row.status,
+    agentName: typeof row.agent_name === 'string' ? row.agent_name.trim() : '',
   };
 }
 
@@ -134,11 +144,12 @@ function loadAllConversationMeta(rootDir) {
   const db = openSqliteReadOnly(dbPath);
   if (!db) return map;
   try {
+    const hasAgentName = tableHasColumn(db, 'conversation_summaries', 'agent_name');
+    const cols = hasAgentName
+      ? 'conversation_id, title, step_count, last_modified_time, workspace_uris, status, agent_name'
+      : 'conversation_id, title, step_count, last_modified_time, workspace_uris, status';
     const rows = db
-      .prepare(
-        `SELECT conversation_id, title, step_count, last_modified_time, workspace_uris, status
-         FROM conversation_summaries`
-      )
+      .prepare(`SELECT ${cols} FROM conversation_summaries`)
       .all();
     for (const row of rows) {
       if (row && row.conversation_id) {
@@ -737,26 +748,26 @@ function inspectSessionMountedMcp(conversationId, transcriptFilePath, options = 
 }
 
 function getConversationMeta(conversationId, options = {}) {
-  for (const dbPath of getSummariesDbPaths(options)) {
+  let dbPaths = [];
+  try {
+    dbPaths = getSummariesDbPaths(options);
+  } catch (_) {
+    return null;
+  }
+  for (const dbPath of dbPaths) {
     const db = openSqliteReadOnly(dbPath);
     if (!db) continue;
     try {
+      const hasAgentName = tableHasColumn(db, 'conversation_summaries', 'agent_name');
+      const cols = hasAgentName
+        ? 'conversation_id, title, step_count, last_modified_time, workspace_uris, status, agent_name'
+        : 'conversation_id, title, step_count, last_modified_time, workspace_uris, status';
       const row = db
-        .prepare(
-          `SELECT conversation_id, title, step_count, last_modified_time, workspace_uris, status
-           FROM conversation_summaries WHERE conversation_id = ? LIMIT 1`
-        )
+        .prepare(`SELECT ${cols} FROM conversation_summaries WHERE conversation_id = ? LIMIT 1`)
         .get(conversationId);
       if (!row) continue;
 
-      return {
-        conversationId: row.conversation_id,
-        title: row.title || '',
-        workspace: parseWorkspaceUris(row.workspace_uris),
-        lastModifiedTime: row.last_modified_time,
-        stepCount: row.step_count || 0,
-        status: row.status,
-      };
+      return rowToMeta(row);
     } catch (_) {
     } finally {
       try {

@@ -23,6 +23,8 @@ const HEAVY_MCP_EST_TOKENS = 3000;
 const STANDARD_MCP_EST_TOKENS = 1200;
 const MCP_BRIDGE_TOOL_EST_TOKENS = 80; // ~80 tokens per bridge tool schema (call_mcp_tool / list_resources / read_resource)
 const MCP_EMPTY_SERVER_EST_TOKENS = 15;
+const CUSTOM_AGENT_4X_THRESHOLD_VERSION = '1.5.17';
+const CUSTOM_AGENT_4X_ISSUE_URL = 'https://github.com/google-antigravity/antigravity-cli/issues/1890';
 
 function estimateTokens(chars) {
   if (!chars || chars <= 0) return 0;
@@ -300,6 +302,34 @@ function extractStepModel(step) {
   return null;
 }
 
+function normalizeCustomAgentName(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'default') return null;
+  return trimmed;
+}
+
+function extractStepAgentName(step) {
+  if (!step || typeof step !== 'object') return null;
+  const candidates = [
+    step.custom_agent,
+    step.customAgent,
+    step.agent_name,
+    step.agentName,
+    step.agent,
+    step.metadata && step.metadata.custom_agent,
+    step.metadata && step.metadata.customAgent,
+    step.metadata && step.metadata.agent_name,
+    step.metadata && step.metadata.agentName,
+    step.metadata && step.metadata.agent
+  ];
+  for (const val of candidates) {
+    const normalized = normalizeCustomAgentName(val);
+    if (normalized) return normalized;
+  }
+  return null;
+}
+
 function computeIdleSeconds(prevIso, currIso) {
   if (!prevIso || !currIso) return null;
   const t1 = Date.parse(prevIso);
@@ -356,6 +386,7 @@ function analyzeSession(idOrPrefixOrPath, options = {}) {
   const toolBreakdown = {};
   const turnStatsMap = new Map();
   const invokedMcpMap = new Map();
+  const stepCustomAgents = new Set();
 
   function getOrCreateTurnStat(turnIdx) {
     const key = Math.max(1, turnIdx);
@@ -396,6 +427,8 @@ function analyzeSession(idOrPrefixOrPath, options = {}) {
     const step = steps[i];
     if (!firstTimestamp && step.created_at) firstTimestamp = step.created_at;
     if (step.created_at) lastTimestamp = step.created_at;
+    const stepAgent = extractStepAgentName(step);
+    if (stepAgent) stepCustomAgents.add(stepAgent);
 
     const stepIndex = step.step_index ?? i;
     if (step.type === 'USER_INPUT') {
@@ -943,11 +976,32 @@ function analyzeSession(idOrPrefixOrPath, options = {}) {
   }
 
   const dbMeta = getConversationMeta(conversationId, options);
+  const dbCustomAgent = normalizeCustomAgentName(dbMeta && dbMeta.agentName);
+  const detectedCustomAgents = [];
+  if (dbCustomAgent) detectedCustomAgents.push(dbCustomAgent);
+  for (const name of stepCustomAgents) {
+    if (!detectedCustomAgents.includes(name)) detectedCustomAgents.push(name);
+  }
+  const customAgentWarning = detectedCustomAgents.length > 0
+    ? {
+        agentName: detectedCustomAgents[0],
+        agentNames: detectedCustomAgents,
+        source: dbCustomAgent
+          ? (stepCustomAgents.size > 0 ? 'summaries_db+transcript' : 'summaries_db')
+          : 'transcript',
+        thresholdVersion: CUSTOM_AGENT_4X_THRESHOLD_VERSION,
+        multiplier: 4,
+        issueUrl: CUSTOM_AGENT_4X_ISSUE_URL,
+        message: `检测到本会话使用了自定义 Agent (${detectedCustomAgents.join(', ')})。自 Antigravity CLI ${CUSTOM_AGENT_4X_THRESHOLD_VERSION} 起，自定义 Agent 会按 4 倍（4x）额度计费（默认 Agent 为 1 倍原价）；建议改用默认 Agent，并将指令写入 AGENTS.md / GEMINI.md 或 skills/，闲置 MCP 通过 agy mcp disable <name> 关闭。详见 ${CUSTOM_AGENT_4X_ISSUE_URL}`
+      }
+    : null;
+
   const meta = {
     conversationId,
     shortId: conversationId.slice(0, 8),
     title: (dbMeta && dbMeta.title) || fallbackTitle || 'Untitled Session',
     workspace: (dbMeta && dbMeta.workspace) || '',
+    ...(detectedCustomAgents.length > 0 ? { agentName: detectedCustomAgents[0] } : {}),
     source: target.source || 'unknown',
     sourceLabel: target.sourceLabel || '',
     logType: info.logType,
@@ -1073,6 +1127,7 @@ function analyzeSession(idOrPrefixOrPath, options = {}) {
     },
     slowestSteps,
     mcpAudit,
+    ...(customAgentWarning ? { customAgentWarning } : {}),
     turnDeltas,
     checkpoints,
     cacheCliffs,

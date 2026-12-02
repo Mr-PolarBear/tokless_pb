@@ -12,7 +12,7 @@ Inspecting raw agent session transcripts (`transcript_full.jsonl`) reveals why q
 | :--- | :--- | :--- | :--- |
 | **Semantic Search** | Built-in `@Codebase` | Finds *which files* look relevant | **Finds files, doesn't slice reads.** Agents still lazily read whole 1,500-line files (or pass `1-800` pseudo-ranges) straight into context. |
 | **Full-Repo Packers** | `repomix` / `gitingest` | Packs an entire repo for web chat | Great for browser chats without file tools, but front-loads tens of thousands of tokens from turn 1 in local agent loops. |
-| **Skeleton & Billing Inspector** | **`tokless`** | **Sub-100ms `[Lstart-Lend]` skeletons + opt-in guard + local billing audit** | Maps signatures and line ranges at 0 LLM tokens before reading, strips idle MCP schemas via lean roles, and audits real token bills offline. |
+| **Skeleton & Billing Inspector** | **`tokless`** | **Sub-100ms `[Lstart-Lend]` skeletons + opt-in guard + local billing audit** | Maps signatures and line ranges at 0 LLM tokens before reading, audits real token bills offline, and spots idle MCPs (to disable at 1x rate via `agy mcp disable`) plus 4x billing pitfalls. |
 
 ### The Cache Read Snowball & Model-Switch Cliffs
 
@@ -26,11 +26,11 @@ In multi-step agent loops, `Cumulative Cache Read ≈ Average Context Size × Mo
 
 ## 2. Where Each Target Installs & How to Use Day-to-Day
 
-### Built-in One-Command Targets (`npx tokless install`)
+### Built-in One-Command Targets (`npx tokless@latest install`)
 
 - **Google Antigravity** (`--target agy`):
-  - **Installed to**: `~/.gemini/config/plugins/agy-tokless/` (`plugin.json`, `rules/AGENTS.md`, `skills/`, `agents/`; plus `hooks.json` when `--with-guard` is passed).
-  - **Usage**: Active automatically in new sessions—`code-skeleton` guides ranged reads, `tokless-coder` / `tokless-reviewer` (`agy --agent tokless-coder`) run without MCP tax, and `npx tokless audit session latest` inspects session bills.
+  - **Installed to**: `~/.gemini/config/plugins/agy-tokless/` (`plugin.json`, `rules/AGENTS.md`, `skills/`; plus `hooks.json` when `--with-guard` is passed). To avoid the 4x custom-agent quota billing introduced in Antigravity CLI `>= 1.5.17` (see [antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890)), the installer no longer mounts `agents/` by default and automatically removes any legacy `agents/` directory on reinstall/upgrade.
+  - **Usage**: Active automatically under the default Agent (1x standard rate) in new sessions—`code-skeleton` guides ranged reads and symbol slicing; to trim MCP overhead at 1x rate, run `npx tokless audit project .` (which also checks for 4x pitfalls) and disable unused servers with `agy mcp disable <name>` (`agy mcp enable <name>` to re-enable); run `npx tokless audit session latest` to inspect session bills.
 - **Claude Code** (`--target claude`):
   - **Installed to**: `~/.claude/tokless/` + `~/.claude/skills/code-skeleton/SKILL.md`, with optional non-destructive `PreToolUse` (`Read`) hook merge in `~/.claude/settings.json` via `--with-guard`.
   - **Usage**: Discovers `code-skeleton` automatically; with `--with-guard`, unsliced reads over 800 lines receive an inline `[Lstart-Lend]` map.
@@ -40,6 +40,6 @@ In multi-step agent loops, `Cumulative Cache Read ≈ Average Context Size × Mo
 
 ### Cursor, Windsurf, Cline, Roo Code, Trae, OpenCode & Others
 
-1. Install globally via `npm i -g tokless` (exposes `tokless skeleton` and `tokless audit project`);
+1. Install or upgrade globally via `npm i -g tokless@latest` (exposes `tokless skeleton` and `tokless audit project`);
 2. Copy [`rules/AGENTS.md`](../rules/AGENTS.md) into your project's root `AGENTS.md` (or `.cursor/rules/`, `.windsurfrules`, `.clinerules`, etc.).
-3. Want native `npx tokless install` support for your favorite editor? See the [API & Contributing Guide](./contributing-and-api.en.md) to add a target adapter!
+3. Want native `npx tokless@latest install` support for your favorite editor? See the [API & Contributing Guide](./contributing-and-api.en.md) to add a target adapter!
