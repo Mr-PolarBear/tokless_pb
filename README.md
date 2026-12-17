@@ -93,7 +93,7 @@ npx tokless@latest uninstall --target all     # 一键卸载并无损还原宿�
 ### 日常高频 CLI 速查
 
 ```bash
-# 1. 代码骨架提取与按符号切片（按需惰性加载 JS/TS、Vue/Svelte、Python、Go、Rust、Java、Kotlin、C/C++、C#、Markdown 解析器）
+# 1. 代码骨架提取与按符号切片（按需惰性加载 JS/TS、Vue/Svelte、Python、Go、Rust、Java、Kotlin、C/C++、C#、Shell、PowerShell、Batch、Markdown 解析器）
 npx tokless skeleton . --map                                    # 全仓文件行数与字数鸟瞰图
 npx tokless skeleton ./src --depth 3 --exclude third_party      # 目录级签名与 [L起-L止] 行号地图（默认遵守 .gitignore，加 --no-gitignore 可排查被忽略的生成代码）
 npx tokless skeleton ./driver/hal_uart.c                        # 单文件或 C/C++ 大头文件函数/宏/typedef/结构体定位

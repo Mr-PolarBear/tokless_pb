@@ -1,7 +1,7 @@
 {
   "name": "tokless",
   "displayName": "Tokless — Antigravity 省流导航与账单透视套件",
-  "version": "0.5.8",
+  "version": "0.5.9",
   "description": "专为 AI 编程打造的省流导航与账单审计插件：提供代码语法骨架提取（repo-skeleton）、单文件与跨目录按符号源码切片（tokless slice）、可选超大文件盲读骨架导航钩子（PreToolUse Hook，--with-guard 启用），以及 Prefix Cache 断层与 MCP 空载税审计工具（agy-audit）。",
   "disabled": false,
   "suggestedPrompts": [

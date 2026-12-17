@@ -63,7 +63,7 @@ const verdict = evaluateReadGuard({
 
 `tokless skeleton` 采用「共享词法与括号平衡核心（[`tools/repo-skeleton/lib/core/`](../tools/repo-skeleton/lib/core/)）+ 按语言分目录惰性加载（[`tools/repo-skeleton/lib/langs/<lang>/index.js`](../tools/repo-skeleton/lib/langs/)）」架构：
 
-- 每种语言在独立目录内管理关联后缀（如 `javascript/`、`c-family/`、`java/`、`kotlin/`、`python/`、`go/`、`rust/`、`sfc/`、`markdown/`），仅在扫描到对应后缀时由 [`core/registry.js`](../tools/repo-skeleton/lib/core/registry.js) 按需加载，保持毫秒级冷启动。
+- 每种语言在独立目录内管理关联后缀（如 `javascript/`、`c-family/`、`java/`、`kotlin/`、`python/`、`go/`、`rust/`、`shell/`、`powershell/`、`batch/`、`sfc/`、`markdown/`），仅在扫描到对应后缀时由 [`core/registry.js`](../tools/repo-skeleton/lib/core/registry.js) 按需加载，保持毫秒级冷启动。
 - 修复语法边界漏检或新增语言时：
   1. 修改或新增 `tools/repo-skeleton/lib/langs/<lang>/index.js`（新增后缀同步注册至 `core/registry.js` 的 `LANG_DIR_TO_EXTS`）；
   2. 在 `tests/langs/<lang>.test.js` 补上复现该场景的回归单测（[`tests/run-all.js`](../tests/run-all.js) 自动递归发现全部 `*.test.js`）；

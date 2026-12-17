@@ -1,6 +1,6 @@
 ---
 name: code-skeleton
-description: 提取代码文件或目录的紧凑语法骨架（含类名、函数/宏/typedef/struct 签名与精确 [L起-L止] 行号），或按函数/类方法/章节名在单文件及跨目录精准切片源码（改后防行号漂移、抗并发编辑与跨文件查符号）。支持 JS/TS、Python、Go、Rust、Java、C/C++(.c/.h/.cpp/.hpp) 等多语言，探索排错前使用可省 85%~97% Token。
+description: 提取代码文件或目录的紧凑语法骨架（含类名、函数/宏/typedef/struct 签名与精确 [L起-L止] 行号），或按函数/类方法/章节名在单文件及跨目录精准切片源码（改后防行号漂移、抗并发编辑与跨文件查符号）。支持 JS/TS、Python、Go、Rust、Java、C/C++(.c/.h/.cpp/.hpp)、Shell/PowerShell/Batch 等多语言，探索排错前使用可省 85%~97% Token。
 ---
 
 # 代码骨架极速提取与按符号切片指南 (code-skeleton)
