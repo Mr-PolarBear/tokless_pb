@@ -127,8 +127,8 @@ function rewriteClaudeSkillDoc(rawSkillMd, cliPath) {
   const unixCli = cliPath.replace(/\\/g, '/');
   const winCli = cliPath.replace(/\//g, '\\');
   return rawSkillMd
-    .replace(/\$HOME\/\.gemini\/config\/plugins\/agy-tokless\/tools\/repo-skeleton\/cli\.js/g, unixCli)
-    .replace(/\$env:USERPROFILE\\\.gemini\\config\\plugins\\agy-tokless\\tools\\repo-skeleton\\cli\.js/g, winCli);
+    .replace(/\$HOME\/\.gemini\/config\/plugins\/(?:agy-)?tokless\/tools\/repo-skeleton\/cli\.js/g, unixCli)
+    .replace(/\$env:USERPROFILE\\\.gemini\\config\\plugins\\(?:agy-)?tokless\\tools\\repo-skeleton\\cli\.js/g, winCli);
 }
 
 function detect(options = {}) {

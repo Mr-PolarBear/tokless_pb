@@ -27,15 +27,22 @@ tokless slice <文件或目录>#<符号> -n [--all] [--depth <N>] [--no-gitignor
 ### macOS / Linux (bash / zsh)
 
 ```bash
-node "$HOME/.gemini/config/plugins/agy-tokless/tools/repo-skeleton/cli.js" <目录或文件> [--depth 2]
-node "$HOME/.gemini/config/plugins/agy-tokless/tools/repo-skeleton/cli.js" <文件或目录> --symbol "<Class.method 或章节标题>" --line-numbers
+node "$HOME/.gemini/config/plugins/tokless/tools/repo-skeleton/cli.js" <目录或文件> [--depth 2]
+node "$HOME/.gemini/config/plugins/tokless/tools/repo-skeleton/cli.js" <文件或目录> --symbol "<Class.method 或章节标题>" --line-numbers
 ```
 
 ### Windows (PowerShell)
 
+> 提示：若在 PowerShell 中调用全局 `tokless` 遇到 `tokless.ps1` `UnauthorizedAccess` 执行策略拦截，直接改用 `tokless.cmd` 或下方 `node` 绝对路径即可。
+
 ```powershell
-node "$env:USERPROFILE\.gemini\config\plugins\agy-tokless\tools\repo-skeleton\cli.js" <目录或文件> [--depth 2]
-node "$env:USERPROFILE\.gemini\config\plugins\agy-tokless\tools\repo-skeleton\cli.js" <文件或目录> --symbol "<Class.method 或章节标题>" --line-numbers
+# 全局已安装时首选 tokless.cmd（绕开 PowerShell .ps1 执行策略限制）
+tokless.cmd skeleton <目录或文件> [--depth 2]
+tokless.cmd slice <文件或目录>#<符号> -n
+
+# 未全局安装或直接通过插件脚本调用
+node "$env:USERPROFILE\.gemini\config\plugins\tokless\tools\repo-skeleton\cli.js" <目录或文件> [--depth 2]
+node "$env:USERPROFILE\.gemini\config\plugins\tokless\tools\repo-skeleton\cli.js" <文件或目录> --symbol "<Class.method 或章节标题>" --line-numbers
 ```
 
 拿到 `[L起-L止]` 后调 `read_file(Path, StartLine, EndLine)`（或 `Read(file_path, offset, limit)`）按需精读目标区间（已定位区间无单次跨度硬限制；未定位前禁传 `1-800` 等泛区间硬扫；可选 `--with-guard` 仅对 `>800` 行无行号盲读返回骨架）。

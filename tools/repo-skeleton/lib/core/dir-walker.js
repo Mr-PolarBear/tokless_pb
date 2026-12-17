@@ -26,6 +26,57 @@ const IGNORED_DIRS = new Set([
   '.idea',
 ]);
 
+const DEFAULT_MAX_SKIPPED_DIRS = 10;
+
+function isPermissionError(err) {
+  return Boolean(err && (err.code === 'EACCES' || err.code === 'EPERM'));
+}
+
+function statTargetOrThrow(resolvedPath) {
+  try {
+    return fs.statSync(resolvedPath);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      const e = new Error(`Target path does not exist: ${resolvedPath}`);
+      e.code = 'ENOENT';
+      e.cause = err;
+      throw e;
+    }
+    if (isPermissionError(err)) {
+      const e = new Error(`Permission denied (${err.code}): ${resolvedPath}`);
+      e.code = err.code;
+      e.cause = err;
+      throw e;
+    }
+    throw err;
+  }
+}
+
+function formatSkippedWarning(skipped) {
+  if (!skipped) return '';
+  const dirCount = skipped.dirCount || 0;
+  const fileCount = skipped.fileCount || 0;
+  const rootDenied = Boolean(skipped.rootDenied);
+  if (!rootDenied && dirCount === 0 && fileCount === 0) {
+    return '';
+  }
+  if (rootDenied) {
+    return '⚠️ 警告: 目标目录无读取权限 (EACCES/EPERM)，未能扫描目录内容。';
+  }
+  const parts = [];
+  if (dirCount > 0) {
+    const sample =
+      Array.isArray(skipped.dirs) && skipped.dirs.length > 0
+        ? ` (${skipped.dirs.join(', ')}${dirCount > skipped.dirs.length ? ', ...' : ''})`
+        : '';
+    parts.push(`${dirCount} 个目录${sample}`);
+  }
+  if (fileCount > 0) {
+    parts.push(`${fileCount} 个文件`);
+  }
+  return `⚠️ 警告: 因权限不足或读取失败已跳过 ${parts.join('、')}。`;
+}
+
 function isDefaultIgnoredDirName(name) {
   return IGNORED_DIRS.has(name) || name.startsWith('cmake-build-');
 }
@@ -371,17 +422,34 @@ function walkDirectory(dirPath, options = {}) {
   const extSet = normalizeExtensionSet(options.extensions);
   const excludeMatcher = normalizeExcludeMatcher(options.exclude);
   const onFile = typeof options.onFile === 'function' ? options.onFile : null;
+  const maxSkippedDirs =
+    Number.isInteger(options.maxSkippedDirs) && options.maxSkippedDirs >= 0
+      ? options.maxSkippedDirs
+      : DEFAULT_MAX_SKIPPED_DIRS;
 
   const { gitRoot, penetrated, initialRules } = resolveAncestorIgnoreState(root, respectGitignore);
   const rootReal = safeRealpath(root) || root;
   const visitedRealDirs = new Set([normalizeRealKey(rootReal)]);
   const files = onFile ? null : [];
+  const skippedDirs = [];
+  let skippedDirCount = 0;
+  let skippedFileCount = 0;
+  let rootDenied = false;
 
   function walk(currentDir, currentRealDir, currentDepth, parentRules) {
     let entries;
     try {
       entries = fs.readdirSync(currentDir, { withFileTypes: true });
-    } catch (_) {
+    } catch (err) {
+      skippedDirCount++;
+      if (currentDepth === 0 && isPermissionError(err)) {
+        rootDenied = true;
+      }
+      if (skippedDirs.length < maxSkippedDirs) {
+        const dirRel =
+          currentDepth === 0 ? '.' : toPosixPath(path.relative(root, currentDir)) || '.';
+        skippedDirs.push(dirRel);
+      }
       return;
     }
 
@@ -403,7 +471,10 @@ function walkDirectory(dirPath, options = {}) {
           const st = fs.statSync(fullPath);
           isDir = st.isDirectory();
           isFile = st.isFile();
-        } catch (_) {
+        } catch (err) {
+          if (isPermissionError(err)) {
+            skippedFileCount++;
+          }
           continue;
         }
       } else {
@@ -459,11 +530,21 @@ function walkDirectory(dirPath, options = {}) {
     gitRoot,
     penetrated,
     files: files || [],
+    skipped: {
+      dirs: skippedDirs,
+      dirCount: skippedDirCount,
+      fileCount: skippedFileCount,
+      rootDenied,
+    },
   };
 }
 
 module.exports = {
   IGNORED_DIRS,
+  DEFAULT_MAX_SKIPPED_DIRS,
+  isPermissionError,
+  statTargetOrThrow,
+  formatSkippedWarning,
   isDefaultIgnoredDirName,
   toPosixPath,
   resolveMaxDepth,

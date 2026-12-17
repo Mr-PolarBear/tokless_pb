@@ -53,7 +53,6 @@ function formatSessionMarkdown(report) {
     stats,
     slowestSteps = [],
     mcpAudit,
-    customAgentWarning = null,
     turnDeltas = [],
     checkpoints = [],
     cacheCliffs = [],
@@ -68,24 +67,10 @@ function formatSessionMarkdown(report) {
   lines.push(`- **完整 ID**: \`${meta.conversationId}\``);
   if (meta.workspace) lines.push(`- **工作空间**: \`${meta.workspace}\``);
   if (meta.agentName) {
-    lines.push(`- **会话 Agent**: \`${escapePipe(meta.agentName)}\` *(⚠️ 自定义 Agent，Antigravity CLI >= 1.5.17 按 4x 扣额)*`);
+    lines.push(`- **会话 Agent**: \`${escapePipe(meta.agentName)}\``);
   }
   lines.push(`- **日志来源**: \`${meta.logType}\` (${fmtBytes(meta.logBytes)}) | **耗时**: ${fmtDurationWithSec(stats.durationSec)}`);
   lines.push('');
-
-  if (customAgentWarning) {
-    const agentListStr = Array.isArray(customAgentWarning.agentNames) && customAgentWarning.agentNames.length > 0
-      ? customAgentWarning.agentNames.map(n => `\`${escapePipe(n)}\``).join(', ')
-      : `\`${escapePipe(customAgentWarning.agentName)}\``;
-    const threshold = customAgentWarning.thresholdVersion || '1.5.17';
-    const issueUrl = customAgentWarning.issueUrl || 'https://github.com/google-antigravity/antigravity-cli/issues/1890';
-    lines.push(`### ⚠️ Antigravity 自定义 Agent 4x 扣额预警`);
-    lines.push('');
-    lines.push(`> **检出自定义 Agent**: ${agentListStr}`);
-    lines.push(`> 自 Antigravity CLI \`>= ${threshold}\` 起，使用自定义 Agent（\`--agent\`、项目/插件 \`agents/*.md\` 及其派生子代理）会按 **4 倍（4x）** 额度计费；默认 Agent 维持 **1 倍（1x）原价**。`);
-    lines.push(`> **1 倍原价替代方案**: 不传 \`--agent\`，坚持使用默认 Agent，将指令迁入 \`AGENTS.md\` / \`GEMINI.md\` 或 \`skills/\`，闲置 MCP 通过 \`agy mcp disable <name>\` 关闭（详见 [#1890](${issueUrl})）。`);
-    lines.push('');
-  }
 
   lines.push(`### 📊 核心量化指标`);
   lines.push('');
@@ -256,9 +241,9 @@ function formatSessionMarkdown(report) {
           const sharedPart = (mcpAudit.unusedSharedOverheadPerStep ?? 0) > 0
             ? `（工具名目录 ~${fmtNum(mcpAudit.unusedServersEstTokensPerStep)} + MCP 共享桥接底座 ~${fmtNum(mcpAudit.unusedSharedOverheadPerStep)} Token/步）`
             : `（仅工具名目录 ~${fmtNum(unusedStepTok)} Token/步，共享底座已由其他已调用 MCP 分摊）`;
-          lines.push(`- **轻量 Lazy 挂载提示**: ℹ️ **[${mcpAudit.unusedServerNames.join(', ')}]** 为纯 Lazy 懒加载模式且全程 **0 次调用**，每步仅占约 **~${fmtNum(unusedStepTok)}** Token${sharedPart}，累计约 **~${fmtNum(unusedSessionTok)}** Token 吞吐量 *(多以 Cache Read 折扣计费，不含可选配套 Skill 描述；如需彻底关闭请保持默认 Agent 1x 原价并运行 \`${disableCmdSample}\`，切勿改用 Antigravity 自定义 Agent 以免触发 4x 扣额，详见 #1890)*。`);
+          lines.push(`- **轻量 Lazy 挂载提示**: ℹ️ **[${mcpAudit.unusedServerNames.join(', ')}]** 为纯 Lazy 懒加载模式且全程 **0 次调用**，每步仅占约 **~${fmtNum(unusedStepTok)}** Token${sharedPart}，累计约 **~${fmtNum(unusedSessionTok)}** Token 吞吐量 *(多以 Cache Read 折扣计费，不含可选配套 Skill 描述；如需彻底关闭可运行 \`${disableCmdSample}\`)*。`);
         } else {
-          lines.push(`- **空载继承告警**: ⚠️ 检出 **[${mcpAudit.unusedServerNames.join(', ')}]** 全程 **0 次调用**却随每步常驻挂载，单步约 **~${fmtNum(unusedStepTok)}** Token，累计产生约 **~${fmtNum(unusedSessionTok)}** Token 空载吞吐量 *(含 Cache Read 折扣计费；建议坚持使用默认 Agent 1x 原价，通过 \`${disableCmdSample}\` 关掉闲置 MCP，切勿改用 Antigravity 自定义 Agent 以免触发 4x 扣额，详见 https://github.com/google-antigravity/antigravity-cli/issues/1890 )*。`);
+          lines.push(`- **空载继承告警**: ⚠️ 检出 **[${mcpAudit.unusedServerNames.join(', ')}]** 全程 **0 次调用**却随每步常驻挂载，单步约 **~${fmtNum(unusedStepTok)}** Token，累计产生约 **~${fmtNum(unusedSessionTok)}** Token 空载吞吐量 *(含 Cache Read 折扣计费；建议通过 \`${disableCmdSample}\` 关掉闲置 MCP)*。`);
         }
       }
       lines.push('');
@@ -441,60 +426,6 @@ function formatProjectMarkdown(report) {
   lines.push(`- **检查目录**: \`${projectDir}\``);
   lines.push('');
 
-  const risk = mcpAndToolTax && mcpAndToolTax.customAgentBillingRisk;
-  const globalAgentsList = (risk && Array.isArray(risk.globalAgents)) ? risk.globalAgents : [];
-  const countBreakdown = globalAgentsList.length > 0
-    ? `项目内 ${(risk.projectAgents || []).length} 个 / 全局自定义 ${globalAgentsList.length} 个 / 全局插件 ${(risk.pluginAgents || []).length} 个`
-    : `项目内 ${(risk && risk.projectAgents ? risk.projectAgents : []).length} 个 / 全局插件 ${(risk && risk.pluginAgents ? risk.pluginAgents : []).length} 个`;
-  if (risk && risk.hasRisk) {
-    const versionBadge = risk.agyVersion
-      ? `\`v${risk.agyVersion}\`（已命中 \`>= ${risk.thresholdVersion}\` 阈值）`
-      : `*(未探测到本机版本；\`>= ${risk.thresholdVersion}\` 均受影响，按高危预警)*`;
-    const hasLegacyToklessPlugin = (risk.pluginAgents || []).some(
-      a => a.pluginName === 'agy-tokless' || a.pluginName === 'tokless'
-    );
-    lines.push(`### 🚨 Antigravity 自定义 Agent 4x 扣额雷区体检`);
-    lines.push('');
-    lines.push(`- **本机 Antigravity CLI**: ${versionBadge}`);
-    lines.push(`- **高危结论**: 共检出 **${risk.totalDetected}** 个自定义 Agent（${countBreakdown}）。自 Antigravity CLI \`${risk.thresholdVersion}\` 起，使用自定义 Agent（\`--agent\`、\`.agents/agents/*\`、\`~/.gemini/config/agents/*\`、插件内置 \`agents/*\` 及其派生子代理）会按 **4 倍（4x）** 额度计费；默认 Agent 维持 **1 倍原价**（官方确认详见 [#1890](${risk.issueUrl})）。`);
-    lines.push('');
-    lines.push(`| 来源 | Agent 名称 | 位置 / 路径 | 建议处置 |`);
-    lines.push(`| :--- | :--- | :--- | :--- |`);
-    for (const a of risk.projectAgents || []) {
-      lines.push(`| 项目自定义 | \`${escapePipe(a.name)}\` | \`${escapePipe(a.relPath)}\` | 将指令迁入 \`AGENTS.md\` / \`skills/\`，改用默认 Agent |`);
-    }
-    for (const g of globalAgentsList) {
-      lines.push(`| 全局自定义 | \`${escapePipe(g.name)}\` | \`${escapePipe(g.path)}\` | 将指令迁入全局 \`rules/\` / \`skills/\`，改用默认 Agent |`);
-    }
-    for (const p of risk.pluginAgents || []) {
-      const action = (p.pluginName === 'agy-tokless' || p.pluginName === 'tokless')
-        ? '重跑 `npx tokless@latest install` 自动清理旧版插件残留'
-        : '停用插件自定义 Agent，改用默认 Agent';
-      lines.push(`| 全局插件 (\`${escapePipe(p.pluginName)}\`) | \`${escapePipe(p.name)}\` | \`${escapePipe(p.path)}\` | ${action} |`);
-    }
-    lines.push('');
-    if (hasLegacyToklessPlugin) {
-      lines.push(`- **旧版插件清理**: 检测到全局插件目录残留旧版自定义 Agent，直接运行 \`npx tokless@latest install\` 即可自动清理。`);
-    }
-    lines.push(`- **1 倍原价替代方案**: 坚持使用默认 Agent（不传 \`--agent\`），把规则写入 \`AGENTS.md\` / \`GEMINI.md\`、按需手艺写入 \`skills/\`；闲置 MCP 直接用 \`agy mcp disable <serverName>\` 临时关闭。`);
-    lines.push('');
-  } else if (risk && risk.severity === 'info') {
-    lines.push(`### 🛡️ Antigravity 自定义 Agent 4x 扣额雷区体检`);
-    lines.push('');
-    if (risk.isAffectedVersion === false && risk.totalDetected > 0) {
-      const hasLegacyToklessPlugin = (risk.pluginAgents || []).some(
-        a => a.pluginName === 'agy-tokless' || a.pluginName === 'tokless'
-      );
-      const cleanupHint = hasLegacyToklessPlugin
-        ? '（检测到旧版插件残留 `agents/`，可先运行 `npx tokless@latest install` 提前清理）'
-        : '';
-      lines.push(`- ℹ️ 本机 Antigravity CLI 为 \`v${risk.agyVersion}\`（暂低于 \`${risk.thresholdVersion}\`），但已检出 **${risk.totalDetected}** 个自定义 Agent（${countBreakdown}）${cleanupHint}；一旦升级至 \`>= ${risk.thresholdVersion}\`，使用自定义 Agent 将按 **4 倍（4x）** 额度计费（详见 [#1890](${risk.issueUrl})），建议提前改用默认 Agent + \`AGENTS.md\` / \`skills/\` + \`agy mcp disable <name>\`。`);
-    } else {
-      lines.push(`- ℹ️ 本机 Antigravity CLI 为 \`v${risk.agyVersion}\`（\`>= ${risk.thresholdVersion}\`），当前未检出自定义 Agent；请继续使用默认 Agent（1 倍原价），切勿使用 \`--agent\` 或自定义 Agent 以免触发 **4 倍（4x）** 扣额（详见 [#1890](${risk.issueUrl})），闲置 MCP 可通过 \`agy mcp disable <name>\` 关闭。`);
-    }
-    lines.push('');
-  }
-
   lines.push(`### 📊 文档负载总览`);
   lines.push('');
   lines.push(`| 加载模式 | 文件数 | 总行数 | 总字节 | 单轮/单次估算 Token | 30 步常驻滚雪球 | 说明 |`);
@@ -519,6 +450,21 @@ function formatProjectMarkdown(report) {
   }
 
   if (mcpAndToolTax) {
+    const lazyMcpStep = mcpAndToolTax.activeMcpLazyEstTokensPerStep ?? 0;
+    const lazyIndexStep = mcpAndToolTax.activeMcpLazyIndexTokensPerStep ?? 0;
+    const lazySharedStep = mcpAndToolTax.lazySharedOverheadEstTokensPerStep ?? 0;
+    const eagerMcpStep =
+      mcpAndToolTax.activeMcpEagerEstTokensPerStep ?? mcpAndToolTax.activeMcpEstTokensPerStep ?? 0;
+    const cachedMcpCount = mcpAndToolTax.cachedMcpCount ?? 0;
+    const defaultLazyStep =
+      mcpAndToolTax.defaultSessionLazyEstTokensPerStep ??
+      (mcpAndToolTax.builtinDefaultToolsEstTokensPerStep + lazyMcpStep);
+    const defaultLazy30 =
+      mcpAndToolTax.est30StepLazySnowballTokens ?? defaultLazyStep * 30;
+    const cacheTag = mcpAndToolTax.enabledMcpCount > 0
+      ? `（命中本机 schema 缓存 ${cachedMcpCount}/${mcpAndToolTax.enabledMcpCount} 个）`
+      : '';
+
     lines.push(`### 🔌 MCP 与工具底座空载税估算`);
     lines.push('');
     lines.push(`| 底座构成项 | 数量 / 状态 | 单步固定底座估算 | 30 步会话累计滚雪球 | 说明 |`);
@@ -527,26 +473,37 @@ function formatProjectMarkdown(report) {
       `| **默认全量内置工具** | 全量工具集 | ~**${fmtNum(mcpAndToolTax.builtinDefaultToolsEstTokensPerStep)}** Token/步 | ~${fmtNum(mcpAndToolTax.builtinDefaultToolsEstTokensPerStep * 30)} | 默认 Agent 内置工具 Schema 基线 |`
     );
     lines.push(
-      `| **活跃 MCP Servers** | 启用 **${mcpAndToolTax.enabledMcpCount}** / 共 ${mcpAndToolTax.totalMcpCount} 个 | ~**${fmtNum(mcpAndToolTax.activeMcpEstTokensPerStep)}** Token/步 | ~${fmtNum(mcpAndToolTax.activeMcpEstTokensPerStep * 30)} | 全局 \`~/.gemini/config/mcp_config.json\` 及插件/工作区 |`
+      `| **活跃 MCP (Lazy 列表税)** | 启用 **${mcpAndToolTax.enabledMcpCount}** / 共 ${mcpAndToolTax.totalMcpCount} 个 | ~**${fmtNum(lazyMcpStep)}** Token/步 | ~${fmtNum(lazyMcpStep * 30)} | 工具名列表 ~${fmtNum(lazyIndexStep)} + 一次性桥接共享 ~${fmtNum(lazySharedStep)}（Antigravity 默认 Lazy 常态） |`
     );
     lines.push(
-      `| **默认会话合计空载税** | 默认 Agent (1x 原价) | **~${fmtNum(mcpAndToolTax.defaultSessionEstTokensPerStep)}** Token/步 | **~${fmtNum(mcpAndToolTax.est30StepSnowballTokens)}** | 尚未发任何业务代码前每步必背的工具底座（闲置 MCP 可用 \`agy mcp disable <name>\` 关闭） |`
+      `| **活跃 MCP (Eager 全量上界)** | 启用 **${mcpAndToolTax.enabledMcpCount}** / 共 ${mcpAndToolTax.totalMcpCount} 个 | ~**${fmtNum(eagerMcpStep)}** Token/步 | ~${fmtNum(eagerMcpStep * 30)} | 若全部切入 Eager 模式的全量 Schema 上界${cacheTag} |`
+    );
+    lines.push(
+      `| **默认会话合计空载税** | 默认会话 | Lazy **~${fmtNum(defaultLazyStep)}** / Eager **~${fmtNum(mcpAndToolTax.defaultSessionEstTokensPerStep)}** Token/步 | Lazy ~${fmtNum(defaultLazy30)} / Eager ~${fmtNum(mcpAndToolTax.est30StepSnowballTokens)} | 尚未发任何业务代码前每步必背的工具底座（闲置 MCP 可用 \`agy mcp disable <name>\` 关闭） |`
     );
     lines.push('');
 
     if (mcpAndToolTax.mcpServers.length > 0) {
       lines.push(`#### 已发现的 MCP Server 清单`);
       lines.push('');
-      lines.push(`| Server 名称 | 来源范围 | 传输方式 | 状态 | 单步开销估算 |`);
-      lines.push(`| :--- | :--- | :--- | :--- | :--- |`);
+      lines.push(`| Server 名称 | 来源范围 | 传输方式 | 状态 | 估算依据 / 工具数 | Lazy 列表税 | Eager 全量上界 |`);
+      lines.push(`| :--- | :--- | :--- | :--- | :--- | :--- | :--- |`);
       for (const s of mcpAndToolTax.mcpServers) {
         const stateLabel = s.enabled ? '🟢 已启用' : '⚪ 已禁用';
+        const displayName = s.pluginName
+          ? `\`${escapePipe(s.name)}\` (\`${escapePipe(s.pluginName)}\`)`
+          : `\`${escapePipe(s.name)}\``;
+        const basisLabel = s.estimateBasis === 'cached_schema'
+          ? `${s.cachedToolCount} 工具 (\`${escapePipe(s.cacheDirName)}\`, ${fmtBytes(s.cachedSchemaBytes || 0)})`
+          : `启发式 (${s.tier})`;
+        const lazyVal = s.lazyEstTokensPerStep ?? 0;
+        const eagerVal = s.eagerEstTokensPerStep ?? s.estTokensPerStep ?? 0;
         lines.push(
-          `| \`${escapePipe(s.name)}\` | \`${escapePipe(s.source)}\` | \`${s.transport}\` | ${stateLabel} | ~${fmtNum(s.estTokensPerStep)} Token |`
+          `| ${displayName} | \`${escapePipe(s.source)}\` | \`${s.transport}\` | ${stateLabel} | ${basisLabel} | ~${fmtNum(lazyVal)} Token | ~${fmtNum(eagerVal)} Token |`
         );
       }
       lines.push('');
-      lines.push(`> *注：静态配置按全量 Eager Schema 上界估算；若宿主（如 Antigravity CLI）按 Lazy 懒加载挂载，单服务仅占工具名目录 + 一次性 MCP 共享桥接底座（不含配套 Skill 描述），实际开销请以 \`session\` 审计为准。*`);
+      lines.push(`> *注：**Lazy 列表税**按每服务工具名目录估算（合计另含一次性 ~${fmtNum(lazySharedStep || 320)} Token 共享桥接底座，不随服务数翻倍）；**Eager 全量上界**优先读取本机 \`<appDataDir>/mcp/<cacheDir>/*.json\` 真实 Schema 字节数（插件自动映射 \`<plugin>_<server>\`），缺失缓存时退回启发式常数（heavy 3,000 / standard 1,500）。实际会话挂载情况请以 \`session\` 审计为准。*`);
       lines.push('');
     }
 
@@ -563,6 +520,24 @@ function formatProjectMarkdown(report) {
         lines.push(
           `| \`${escapePipe(a.name)}\` | \`${escapePipe(a.relativePath)}\` | ${mcpBadge} | ${toolsLabel} | ~**${fmtNum(a.toolAndMcpPerStep)}** Token | **-${fmtNum(a.savedPerStepTokens)}** Token/步 |`
         );
+      }
+      lines.push('');
+    }
+
+    const globalAgents = Array.isArray(mcpAndToolTax.globalAgents) ? mcpAndToolTax.globalAgents : [];
+    const pluginAgents = Array.isArray(mcpAndToolTax.pluginAgents) ? mcpAndToolTax.pluginAgents : [];
+    if (globalAgents.length > 0 || pluginAgents.length > 0) {
+      lines.push(`#### 全局与插件自定义 Agent 清单`);
+      lines.push('');
+      lines.push(`| 来源 | Agent 名称 | 位置 / 路径 | \`inheritMcp\` |`);
+      lines.push(`| :--- | :--- | :--- | :--- |`);
+      for (const g of globalAgents) {
+        const mcpBadge = g.inheritMcp ? '`true` (继承)' : '`false` (关闭继承)';
+        lines.push(`| 全局自定义 | \`${escapePipe(g.name)}\` | \`${escapePipe(g.path)}\` | ${mcpBadge} |`);
+      }
+      for (const p of pluginAgents) {
+        const mcpBadge = p.inheritMcp ? '`true` (继承)' : '`false` (关闭继承)';
+        lines.push(`| 全局插件 (\`${escapePipe(p.pluginName)}\`) | \`${escapePipe(p.name)}\` | \`${escapePipe(p.path)}\` | ${mcpBadge} |`);
       }
       lines.push('');
     }

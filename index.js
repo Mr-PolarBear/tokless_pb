@@ -31,7 +31,7 @@ function detectGlobalPlugin(options = {}) {
     }
   }
 
-  const defaultDir = candidates[1];
+  const defaultDir = candidates[0];
   return {
     installed: false,
     enabled: false,

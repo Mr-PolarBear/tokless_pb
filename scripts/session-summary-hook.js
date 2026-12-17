@@ -76,7 +76,7 @@ function buildSummaryMarkdown(metrics) {
     }
   }
 
-  parts.push('[📊 展开会话总计](sidecar://agy-tokless/tokless_monitor/)');
+  parts.push('[📊 展开会话总计](sidecar://tokless/tokless_monitor/)');
   return parts.join(' &nbsp;|&nbsp; ');
 }
 
@@ -106,7 +106,7 @@ function evaluateSessionSummaryHook(payloadOrJson) {
               systemMessage: '',
               metadata: {
                 user_markdown:
-                  '📊 **Tokless 监控已就绪** &nbsp;|&nbsp; [打开实时会话监控面板](sidecar://agy-tokless/tokless_monitor/)',
+                  '📊 **Tokless 监控已就绪** &nbsp;|&nbsp; [打开实时会话监控面板](sidecar://tokless/tokless_monitor/)',
               },
             },
           },
@@ -125,7 +125,7 @@ function evaluateSessionSummaryHook(payloadOrJson) {
     const md =
       metrics && metrics.sessionTotal && metrics.sessionTotal.totalCalls > 0
         ? buildSummaryMarkdown(metrics)
-        : '📊 **Tokless 会话监控** &nbsp;|&nbsp; [展开实时统计面板](sidecar://agy-tokless/tokless_monitor/)';
+        : '📊 **Tokless 会话监控** &nbsp;|&nbsp; [展开实时统计面板](sidecar://tokless/tokless_monitor/)';
 
     return {
       injectSteps: [

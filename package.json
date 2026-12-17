@@ -1,6 +1,6 @@
 {
   "name": "tokless",
-  "version": "0.5.7",
+  "version": "0.5.8",
   "description": "Token optimizer, AST codebase skeletonizer, symbol slicer, optional PreToolUse blind-read guard, and cache/MCP/custom-agent billing auditor for AI coding agents.",
   "license": "MIT",
   "main": "./index.js",

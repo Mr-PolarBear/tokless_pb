@@ -119,7 +119,7 @@ test('session-summary-hook suppresses mid-turn tool calls and formats zero-token
     });
     assert.ok(md.includes('366k/512k (72%)'));
     assert.ok(md.includes('96.6%'));
-    assert.ok(md.includes('sidecar://agy-tokless/tokless_monitor/'));
+    assert.ok(md.includes('sidecar://tokless/tokless_monitor/'));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -138,7 +138,7 @@ test('install.js copies sidecars/tokless_monitor and patches absolute node path 
       '.gemini',
       'config',
       'plugins',
-      'agy-tokless',
+      'tokless',
       'sidecars',
       'tokless_monitor',
       'sidecar.json'
@@ -148,10 +148,10 @@ test('install.js copies sidecars/tokless_monitor and patches absolute node path 
     assert.notEqual(cfg.command, 'node', 'sidecar.json command should use absolute node binary');
     assert.equal(cfg.ui_config.views[0].entrypoint, 'SIDECAR_UI_ENTRYPOINT_AUX_PANE');
 
-    const rulesPath = path.join(tempHome, '.gemini', 'config', 'plugins', 'agy-tokless', 'rules', 'AGENTS.md');
+    const rulesPath = path.join(tempHome, '.gemini', 'config', 'plugins', 'tokless', 'rules', 'AGENTS.md');
     const rulesText = fs.readFileSync(rulesPath, 'utf8');
     assert.ok(
-      rulesText.includes('sidecar://agy-tokless/tokless_monitor/'),
+      rulesText.includes('sidecar://tokless/tokless_monitor/'),
       'rules/AGENTS.md should expose the one-click sidecar:// monitor pill'
     );
   } finally {

@@ -4,7 +4,14 @@ const fs = require('fs');
 const path = require('path');
 const { estimateTokens, splitLines, formatInt } = require('./core/lexer');
 const { SUPPORTED_EXTS, getLanguageHandler } = require('./core/registry');
-const { IGNORED_DIRS, resolveMaxDepth, walkDirectory } = require('./core/dir-walker');
+const {
+  IGNORED_DIRS,
+  isPermissionError,
+  statTargetOrThrow,
+  formatSkippedWarning,
+  resolveMaxDepth,
+  walkDirectory,
+} = require('./core/dir-walker');
 const {
   parseSliceTarget,
   buildQualifiedItems,
@@ -105,12 +112,14 @@ function scanDirectorySkeleton(dirPath, options = {}) {
   const maxDepth = resolveMaxDepth(options, isMap ? 8 : 2);
   const root = path.resolve(dirPath);
   const files = [];
+  let readFailedFiles = 0;
 
-  walkDirectory(root, {
+  const walkRes = walkDirectory(root, {
     maxDepth,
     exclude: options.exclude,
     extensions: SUPPORTED_EXTS,
     respectGitignore: options.respectGitignore,
+    maxSkippedDirs: options.maxSkippedDirs,
     onFile(entry) {
       try {
         if (isMap) {
@@ -127,10 +136,18 @@ function scanDirectorySkeleton(dirPath, options = {}) {
           });
         }
       } catch (_) {
-        // 陷阱: 遇到无权限或损坏软链单文件时静默跳过，防止中断整个仓库目录树遍历
+        // 陷阱: 遇到无权限或损坏软链单文件时不中断整个仓库遍历，但必须累计 skipped.fileCount 透出告警
+        readFailedFiles++;
       }
     },
   });
+
+  const skipped = {
+    dirs: walkRes.skipped.dirs,
+    dirCount: walkRes.skipped.dirCount,
+    fileCount: walkRes.skipped.fileCount + readFailedFiles,
+    rootDenied: walkRes.skipped.rootDenied,
+  };
 
   let totalLines = 0;
   let totalChars = 0;
@@ -155,6 +172,7 @@ function scanDirectorySkeleton(dirPath, options = {}) {
       totalChars,
       totalRawTokens,
       files,
+      skipped,
     };
   }
 
@@ -173,6 +191,7 @@ function scanDirectorySkeleton(dirPath, options = {}) {
     totalSavedTokens,
     totalSavedPercent,
     files,
+    skipped,
   };
 }
 
@@ -190,6 +209,12 @@ function formatDirectoryMap(dirResult, options = {}) {
     const fileLines = file.lineCount ?? file.totalLines ?? 0;
     const fileChars = file.charCount ?? file.rawChars ?? 0;
     lines.push(`${file.relPath} (${fileLines} 行 | ${formatInt(fileChars)} 字)`);
+  }
+
+  const skippedWarning = formatSkippedWarning(dirResult.skipped);
+  if (skippedWarning) {
+    lines.push('');
+    lines.push(skippedWarning);
   }
 
   return lines.join('\n');
@@ -222,6 +247,12 @@ function formatDirectorySkeleton(dirResult, options = {}) {
     }
   }
 
+  const skippedWarning = formatSkippedWarning(dirResult.skipped);
+  if (skippedWarning) {
+    lines.push('');
+    lines.push(skippedWarning);
+  }
+
   return lines.join('\n');
 }
 
@@ -234,7 +265,7 @@ function generateSkeleton(targetPath, options = {}) {
     return sliceSymbol(targetPath, options.symbol, options);
   }
   const resolved = path.resolve(targetPath);
-  const stat = fs.statSync(resolved);
+  const stat = statTargetOrThrow(resolved);
   const t0 = performance.now();
   const isMap = Boolean(options.map);
 
@@ -310,6 +341,9 @@ function generateSkeleton(targetPath, options = {}) {
 module.exports = {
   IGNORED_DIRS,
   SUPPORTED_EXTS,
+  isPermissionError,
+  statTargetOrThrow,
+  formatSkippedWarning,
   walkDirectory,
   estimateTokens,
   scanFileLightweight,

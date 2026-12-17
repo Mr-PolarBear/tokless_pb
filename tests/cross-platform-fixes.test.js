@@ -10,10 +10,10 @@ const test = require('node:test');
 const REPO_ROOT = path.resolve(__dirname, '..');
 
 test('install.js omits hooks.json by default, writes executable absolute node path with --with-guard, and cleans up on re-install', () => {
-  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-tokless-install-'));
+  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'tokless-install-'));
   try {
     const installEnv = { ...process.env, HOME: tempHome, USERPROFILE: tempHome };
-    const pluginDir = path.join(tempHome, '.gemini', 'config', 'plugins', 'agy-tokless');
+    const pluginDir = path.join(tempHome, '.gemini', 'config', 'plugins', 'tokless');
     const hooksPath = path.join(pluginDir, 'hooks.json');
 
     // 1) Default install omits hooks.json
@@ -93,7 +93,7 @@ test('install.js omits hooks.json by default, writes executable absolute node pa
 });
 
 test('paths.js resolves valid full ID directly without scanning brainRoot and rejects traversal inputs', () => {
-  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-tokless-paths-'));
+  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'tokless-paths-'));
   const validId = '0f2c2da1-f2ef-41b3-b889-b71af8c3f7f5';
   const brainRoot = path.join(tempHome, '.gemini', 'antigravity', 'brain');
   fs.mkdirSync(path.join(brainRoot, validId), { recursive: true });
@@ -173,11 +173,11 @@ test('SKILL.md files avoid POSIX-only parameter expansion and document both Unix
       `${file} should not use POSIX-only \${PLUGIN_ROOT:-...} expansion`
     );
     assert.ok(
-      content.includes('$HOME/.gemini/config/plugins/agy-tokless'),
+      content.includes('$HOME/.gemini/config/plugins/tokless'),
       `${file} should include macOS/Linux command path`
     );
     assert.ok(
-      content.includes('$env:USERPROFILE\\.gemini\\config\\plugins\\agy-tokless'),
+      content.includes('$env:USERPROFILE\\.gemini\\config\\plugins\\tokless'),
       `${file} should include Windows PowerShell command path`
     );
   }

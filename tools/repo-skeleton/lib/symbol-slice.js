@@ -4,7 +4,12 @@ const fs = require('fs');
 const path = require('path');
 const { estimateTokens, splitLines } = require('./core/lexer');
 const { SUPPORTED_EXTS, normalizeExt, getLanguageDir, getLanguageHandler } = require('./core/registry');
-const { resolveMaxDepth, walkDirectory } = require('./core/dir-walker');
+const {
+  resolveMaxDepth,
+  walkDirectory,
+  statTargetOrThrow,
+  formatSkippedWarning,
+} = require('./core/dir-walker');
 
 const DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
 const DEFAULT_MAX_INLINE_MATCHES = 3;
@@ -863,10 +868,12 @@ function finalizeDirectorySuggestions(pool, maxCount = 5) {
   return out;
 }
 
-function formatDirectorySliceExpanded(matches, query) {
+function formatDirectorySliceExpanded(matches, query, skipped) {
+  const skippedWarning = formatSkippedWarning(skipped);
+  const warningSuffix = skippedWarning ? `\n\n${skippedWarning}` : '';
   if (matches.length === 1) {
     const m = matches[0];
-    return `File: ${m.relPath}\n[L${m.startLine}-L${m.endLine}] ${m.signature}\n${m.content}`;
+    return `File: ${m.relPath}\n[L${m.startLine}-L${m.endLine}] ${m.signature}\n${m.content}${warningSuffix}`;
   }
 
   const matchedFileCount = new Set(matches.map((m) => m.relPath)).size;
@@ -890,10 +897,10 @@ function formatDirectorySliceExpanded(matches, query) {
   }
   if (currentChunks.length > 0) fileBlocks.push(currentChunks.join('\n\n'));
 
-  return `${header}\n\n${fileBlocks.join('\n\n')}`;
+  return `${header}\n\n${fileBlocks.join('\n\n')}${warningSuffix}`;
 }
 
-function formatDirectorySliceList(matches, query) {
+function formatDirectorySliceList(matches, query, skipped) {
   const matchedFileCount = new Set(matches.map((m) => m.relPath)).size;
   const totalLines = matches.reduce((sum, m) => sum + m.lineCount, 0);
   const out = [
@@ -910,6 +917,11 @@ function formatDirectorySliceList(matches, query) {
   out.push(
     'Tip: Specify a file path (e.g. tokless slice <file>#<symbol>) or pass --all to expand all matches.'
   );
+  const skippedWarning = formatSkippedWarning(skipped);
+  if (skippedWarning) {
+    out.push('');
+    out.push(skippedWarning);
+  }
   return out.join('\n');
 }
 
@@ -928,6 +940,11 @@ function formatDirectorySliceNotFound(rootDir, query, stats, suggestions) {
         `  - ${s.relPath}#${s.qualifiedName} [L${s.startLine}-L${s.endLine}] (${s.signature})`
       );
     }
+  }
+  const skippedWarning = formatSkippedWarning(stats.skipped);
+  if (skippedWarning) {
+    out.push('');
+    out.push(skippedWarning);
   }
   return out.join('\n');
 }
@@ -954,9 +971,20 @@ function searchDirectorySymbols(resolvedDir, rawQuery, options = {}) {
   const oversizeFiles = [];
   const skippedForPass2 = [];
   const suggestionPool = [];
+  const failedFiles = new Set();
+  let walkSkipped = { dirs: [], dirCount: 0, fileCount: 0, rootDenied: false };
 
   let bestTier = Infinity;
   let bestMatches = [];
+
+  function buildSkipped() {
+    return {
+      dirs: walkSkipped.dirs,
+      dirCount: walkSkipped.dirCount,
+      fileCount: walkSkipped.fileCount + failedFiles.size,
+      rootDenied: walkSkipped.rootDenied,
+    };
+  }
 
   function pushMatches(entry, tier, items) {
     if (tier < bestTier) {
@@ -1007,22 +1035,25 @@ function searchDirectorySymbols(resolvedDir, rawQuery, options = {}) {
       prefilterMiss,
       skippedOversizeFiles,
       oversizeFiles,
+      skipped: buildSkipped(),
       suggestions: [],
       elapsedMs,
     };
   }
 
-  walkDirectory(resolvedDir, {
+  const walkRes = walkDirectory(resolvedDir, {
     maxDepth,
     exclude: options.exclude,
     extensions: SUPPORTED_EXTS,
     respectGitignore: options.respectGitignore,
+    maxSkippedDirs: options.maxSkippedDirs,
     onFile(entry) {
       scannedFiles++;
       let fileSize;
       try {
         fileSize = fs.statSync(entry.fullPath).size;
       } catch (_) {
+        failedFiles.add(entry.fullPath);
         return;
       }
       if (fileSize > maxFileBytes) {
@@ -1035,6 +1066,7 @@ function searchDirectorySymbols(resolvedDir, rawQuery, options = {}) {
       try {
         content = fs.readFileSync(entry.fullPath, 'utf8');
       } catch (_) {
+        failedFiles.add(entry.fullPath);
         return;
       }
 
@@ -1057,6 +1089,7 @@ function searchDirectorySymbols(resolvedDir, rawQuery, options = {}) {
       }
     },
   });
+  walkSkipped = walkRes.skipped;
 
   if (bestMatches.length > 0) {
     return buildFoundResult();
@@ -1087,6 +1120,7 @@ function searchDirectorySymbols(resolvedDir, rawQuery, options = {}) {
     try {
       content = fs.readFileSync(entry.fullPath, 'utf8');
     } catch (_) {
+      failedFiles.add(entry.fullPath);
       continue;
     }
     const contentLower = content.toLowerCase();
@@ -1108,6 +1142,7 @@ function searchDirectorySymbols(resolvedDir, rawQuery, options = {}) {
       try {
         content = fs.readFileSync(entry.fullPath, 'utf8');
       } catch (_) {
+        failedFiles.add(entry.fullPath);
         continue;
       }
       inspectPass2File(entry, content);
@@ -1133,6 +1168,7 @@ function searchDirectorySymbols(resolvedDir, rawQuery, options = {}) {
     prefilterMiss,
     skippedOversizeFiles,
     oversizeFiles,
+    skipped: buildSkipped(),
     suggestions,
     elapsedMs,
   };
@@ -1157,6 +1193,7 @@ function locateDirectorySymbol(resolvedDir, rawQuery, options = {}) {
     prefilterMiss: res.prefilterMiss,
     skippedOversizeFiles: res.skippedOversizeFiles,
     oversizeFiles: res.oversizeFiles,
+    skipped: res.skipped,
     matches: res.matches,
     ...(res.found ? {} : { suggestions: res.suggestions }),
     elapsedMs: res.elapsedMs,
@@ -1205,6 +1242,7 @@ function sliceDirectorySymbol(resolvedDir, rawQuery, options = {}) {
       prefilterMiss: res.prefilterMiss,
       skippedOversizeFiles: res.skippedOversizeFiles,
       oversizeFiles: res.oversizeFiles,
+      skipped: res.skipped,
       matches: [],
       suggestions: res.suggestions,
       elapsedMs,
@@ -1233,7 +1271,7 @@ function sliceDirectorySymbol(resolvedDir, rawQuery, options = {}) {
       };
     });
 
-    const formatted = formatDirectorySliceExpanded(expandedMatches, res.query);
+    const formatted = formatDirectorySliceExpanded(expandedMatches, res.query, res.skipped);
     const elapsedMs = Number((performance.now() - t0).toFixed(2));
     return {
       mode: 'slice',
@@ -1255,6 +1293,7 @@ function sliceDirectorySymbol(resolvedDir, rawQuery, options = {}) {
       prefilterMiss: res.prefilterMiss,
       skippedOversizeFiles: res.skippedOversizeFiles,
       oversizeFiles: res.oversizeFiles,
+      skipped: res.skipped,
       matches: expandedMatches,
       elapsedMs,
       formatted,
@@ -1262,7 +1301,7 @@ function sliceDirectorySymbol(resolvedDir, rawQuery, options = {}) {
     };
   }
 
-  const formatted = formatDirectorySliceList(res.matches, res.query);
+  const formatted = formatDirectorySliceList(res.matches, res.query, res.skipped);
   const elapsedMs = Number((performance.now() - t0).toFixed(2));
   return {
     mode: 'slice',
@@ -1284,6 +1323,7 @@ function sliceDirectorySymbol(resolvedDir, rawQuery, options = {}) {
     prefilterMiss: res.prefilterMiss,
     skippedOversizeFiles: res.skippedOversizeFiles,
     oversizeFiles: res.oversizeFiles,
+    skipped: res.skipped,
     matches: res.matches,
     elapsedMs,
     formatted,
@@ -1297,10 +1337,7 @@ function locateSymbol(filePathOrTarget, symbolQuery, options = {}) {
     throw new Error('Missing target path for symbol lookup.');
   }
   const resolved = path.resolve(parsed.filePath);
-  if (!fs.existsSync(resolved)) {
-    throw new Error(`Target path does not exist: ${resolved}`);
-  }
-  const stat = fs.statSync(resolved);
+  const stat = statTargetOrThrow(resolved);
   if (stat.isDirectory()) {
     if (!parsed.symbol) {
       throw new Error(
@@ -1388,10 +1425,7 @@ function sliceSymbol(filePathOrTarget, symbolQuery, options = {}) {
     );
   }
   const resolved = path.resolve(parsed.filePath);
-  if (!fs.existsSync(resolved)) {
-    throw new Error(`Target path does not exist: ${resolved}`);
-  }
-  const stat = fs.statSync(resolved);
+  const stat = statTargetOrThrow(resolved);
   if (stat.isDirectory()) {
     return sliceDirectorySymbol(resolved, parsed.symbol, options);
   }

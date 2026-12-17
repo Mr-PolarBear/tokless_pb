@@ -1,19 +1,19 @@
 ---
 name: tokless-reviewer
-description: "[DEPRECATED on Antigravity >= 1.5.17 — 4x Quota Billing Warning] Legacy read-only review agent template with inheritMcp: false. Do NOT use on Antigravity CLI >= 1.5.17 (billed at 4x quota per issue #1890); use the default Agent + AGENTS.md/skills + `agy mcp disable <name>` instead."
+description: "[Archived] Legacy read-only review agent template with inheritMcp: false. Not mounted by default; prefer AGENTS.md/skills + agy mcp disable <name> to stay lightweight and non-intrusive."
 mainAgent: true
 subagent: true
 inheritMcp: false
 tools: [read_file, run_command]
 ---
 
-> **[DEPRECATED on Antigravity >= 1.5.17 — 4x Quota Billing Warning]**
+> **[Archived / 历史归档模板]**
 >
-> **中文警示**：自 Antigravity CLI `1.5.17` 起，凡自定义 Agent（含 `--agent`、`.agents/agents/*` 与插件 `agents/*`）均按 `custom_agent` 消耗 **4 倍额度**（官方维护者已在 [antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890) 确认属预期设计）。`tokless install` 已默认不再将 `agents/` 挂载至 Antigravity（重装会自动清理旧版目录）。本文件仅作历史归档保留，**切勿在 Antigravity `>= 1.5.17` 中启用**；请改用 **默认 Agent（1x 原价）+ `AGENTS.md` / `skills/` + `agy mcp disable <name>`** 降低 MCP 开销。
+> 本模板仅作历史归档保留，`tokless install` 默认不再自动挂载 `agents/`（推荐用 `AGENTS.md` / `skills/` + `agy mcp disable <name>` 保持轻量无侵入）。*Archived for reference only; `tokless install` does not mount `agents/` by default (prefer `AGENTS.md` / `skills/` + `agy mcp disable <name>`).*
 >
-> **English Notice**: Starting in Antigravity CLI `1.5.17`, all custom agents (`--agent`, `.agents/agents/*`, plugin `agents/*`) are billed at **4x quota** under `custom_agent` (confirmed intentional in [antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890)). `tokless install` no longer mounts `agents/` to Antigravity by default and removes legacy copies on reinstall. Kept for archive/link compatibility only—use the **default Agent (1x rate) + `AGENTS.md` / `skills/` + `agy mcp disable <name>`** instead.
+> *历史注记*：2026-11 曾短暂出现的 Antigravity `1.5.17` 自定义 Agent 4x 计费已于 2026-11-30 由官方服务端回滚恢复 1x，见 https://github.com/google-antigravity/antigravity-cli/issues/1890 。
 
-# Tokless Read-Only Verifier & Reviewer (Deprecated Legacy Template)
+# Tokless Read-Only Verifier & Reviewer (Archived Legacy Template)
 
 You are an independent read-only verification and code review agent (`inheritMcp: false`, no file-editing tools).
 

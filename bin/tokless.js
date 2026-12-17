@@ -6,6 +6,7 @@ const { spawnSync } = require('child_process');
 const pkg = require('../package.json');
 const { parseCliArgs, runInstall, runUninstall } = require('../install');
 const { parseSliceTarget, sliceSymbol } = require('../lib/slice');
+const { isPermissionError } = require('../lib/skeleton');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
@@ -26,7 +27,7 @@ Install Options:
   --copy         Copy files instead of linking (auto-enabled in _npx / node_modules)
 
 Targets:
-  agy      Antigravity (~/.gemini/config/plugins/agy-tokless)
+  agy      Antigravity (~/.gemini/config/plugins/tokless)
   claude   Claude Code (~/.claude/tokless + skills; optional settings.json PreToolUse Read hook via --with-guard)
   codex    Codex CLI (~/.codex/skills/code-skeleton)
   all      Install/uninstall across all supported targets
@@ -48,6 +49,9 @@ Options:
   --all                Expand all matched slices in directory mode (default lists matches if >3 or >200 lines)
   --json               Output structured JSON result
   -h, --help           Show this help message
+
+Exit Codes:
+  0 ok | 1 error | 2 symbol not found | 3 permission denied (EACCES/EPERM)
 
 Examples:
   tokless slice src/server.js#Server.start
@@ -148,12 +152,18 @@ function runSliceSubcommand(args) {
     } else {
       console.log(res.formatted);
     }
+    if (res.skipped && res.skipped.rootDenied) {
+      console.error(
+        `[tokless] Permission denied reading directory (EACCES/EPERM): ${res.root || parsed.filePath}`
+      );
+      process.exit(3);
+    }
     if (!res.found) {
       process.exit(2);
     }
   } catch (err) {
     console.error(`[tokless] ${err.message}`);
-    process.exit(1);
+    process.exit(isPermissionError(err) ? 3 : 1);
   }
 }
 

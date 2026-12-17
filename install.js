@@ -77,7 +77,7 @@ function runUninstall(options = {}) {
 
 function printHelp() {
   console.log(`Usage: node install.js [--target agy|claude|codex|all] [--with-guard] [--copy] [--uninstall]
-  (default)             Install Antigravity plugin into ~/.gemini/config/plugins/agy-tokless (PreToolUse hook disabled by default)
+  (default)             Install Antigravity plugin into ~/.gemini/config/plugins/tokless (PreToolUse hook disabled by default)
   --target <hosts>      Target host(s): agy, claude, codex, all (comma-separated supported)
   --with-guard          Opt-in PreToolUse hook to return syntax skeleton on unsliced blind reads >800 lines (disabled by default)
   --copy                Copy all files instead of creating links (auto-enabled in _npx / node_modules)

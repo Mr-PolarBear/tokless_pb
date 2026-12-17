@@ -12,7 +12,7 @@ Inspecting raw agent session transcripts (`transcript_full.jsonl`) reveals why q
 | :--- | :--- | :--- | :--- |
 | **Semantic Search** | Built-in `@Codebase` | Finds *which files* look relevant | **Finds files, doesn't slice reads.** Agents still lazily read whole 1,500-line files (or pass `1-800` pseudo-ranges) straight into context. |
 | **Full-Repo Packers** | `repomix` / `gitingest` | Packs an entire repo for web chat | Great for browser chats without file tools, but front-loads tens of thousands of tokens from turn 1 in local agent loops. |
-| **Skeleton & Billing Inspector** | **`tokless`** | **Sub-100ms `[Lstart-Lend]` skeletons + opt-in guard + local billing audit** | Maps signatures and line ranges at 0 LLM tokens before reading, audits real token bills offline, and spots idle MCPs (to disable at 1x rate via `agy mcp disable`) plus 4x billing pitfalls. |
+| **Skeleton & Billing Inspector** | **`tokless`** | **Sub-100ms `[Lstart-Lend]` skeletons + opt-in guard + local billing audit** | Maps signatures and line ranges at 0 LLM tokens before reading, audits real token bills and Lazy/Eager MCP base costs offline, and helps disable idle MCPs via `agy mcp disable`. |
 
 ### The Cache Read Snowball & Model-Switch Cliffs
 
@@ -29,8 +29,8 @@ In multi-step agent loops, `Cumulative Cache Read ≈ Average Context Size × Mo
 ### Built-in One-Command Targets (`npx tokless@latest install`)
 
 - **Google Antigravity** (`--target agy`):
-  - **Installed to**: `~/.gemini/config/plugins/agy-tokless/` (`plugin.json`, `rules/AGENTS.md`, `skills/`; plus `hooks.json` when `--with-guard` is passed). To avoid the 4x custom-agent quota billing introduced in Antigravity CLI `>= 1.5.17` (see [antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890)), the installer no longer mounts `agents/` by default and automatically removes any legacy `agents/` directory on reinstall/upgrade.
-  - **Usage**: Active automatically under the default Agent (1x standard rate) in new sessions—`code-skeleton` guides ranged reads and symbol slicing; to trim MCP overhead at 1x rate, run `npx tokless audit project .` (which also checks for 4x pitfalls) and disable unused servers with `agy mcp disable <name>` (`agy mcp enable <name>` to re-enable); run `npx tokless audit session latest` to inspect session bills.
+  - **Installed to**: `~/.gemini/config/plugins/tokless/` (`plugin.json`, `rules/AGENTS.md`, `skills/`; plus `hooks.json` when `--with-guard` is passed; upgrading/reinstalling automatically removes any legacy `~/.gemini/config/plugins/agy-tokless/` directory). To stay lightweight and non-intrusive, the installer does not mount `agents/` by default (and automatically removes any legacy `agents/` directory on reinstall/upgrade); to cut idle MCP overhead, use `agy mcp disable <name>` directly.
+  - **Usage**: Active automatically in new sessions—`code-skeleton` guides ranged reads and symbol slicing; to trim idle MCP overhead, run `npx tokless audit project .` and disable unused servers with `agy mcp disable <name>` (`agy mcp enable <name>` to re-enable); run `npx tokless audit session latest` to inspect session bills.
 - **Claude Code** (`--target claude`):
   - **Installed to**: `~/.claude/tokless/` + `~/.claude/skills/code-skeleton/SKILL.md`, with optional non-destructive `PreToolUse` (`Read`) hook merge in `~/.claude/settings.json` via `--with-guard`.
   - **Usage**: Discovers `code-skeleton` automatically; with `--with-guard`, unsliced reads over 800 lines receive an inline `[Lstart-Lend]` map.

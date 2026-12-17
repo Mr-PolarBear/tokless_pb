@@ -538,10 +538,12 @@ const hookCfg = guardMod.buildPreToolUseHookConfig();
 assert(hookCfg['read-file-guard'] && Array.isArray(hookCfg['read-file-guard'].PreToolUse));
 
 const fakeHome = path.join(${JSON.stringify(tmpDir)}, 'fake-home');
-assert.strictEqual(rootPkg.detectGlobalPlugin({ homeDir: fakeHome }).installed, false);
-const fakePluginDir = path.join(fakeHome, '.gemini', 'config', 'plugins', 'agy-tokless');
+const uninstalledInfo = rootPkg.detectGlobalPlugin({ homeDir: fakeHome });
+assert.strictEqual(uninstalledInfo.installed, false);
+assert.strictEqual(path.basename(uninstalledInfo.pluginDir), 'tokless');
+const fakePluginDir = path.join(fakeHome, '.gemini', 'config', 'plugins', 'tokless');
 fs.mkdirSync(fakePluginDir, { recursive: true });
-fs.writeFileSync(path.join(fakePluginDir, 'plugin.json'), JSON.stringify({ name: 'agy-tokless', disabled: false }), 'utf8');
+fs.writeFileSync(path.join(fakePluginDir, 'plugin.json'), JSON.stringify({ name: 'tokless', disabled: false }), 'utf8');
 const detected = rootPkg.detectGlobalPlugin({ homeDir: fakeHome });
 assert.strictEqual(detected.installed, true);
 assert.strictEqual(detected.enabled, true);
@@ -584,7 +586,7 @@ function testUnifiedCliAndCrossAgentTargets(tmpDir) {
   const bumpSandbox = path.join(tmpDir, 'bump-sandbox');
   fs.mkdirSync(bumpSandbox, { recursive: true });
   fs.writeFileSync(path.join(bumpSandbox, 'package.json'), JSON.stringify({ name: 'tokless', version: '0.1.0' }), 'utf8');
-  fs.writeFileSync(path.join(bumpSandbox, 'plugin.json'), JSON.stringify({ name: 'agy-tokless', version: '0.1.0' }), 'utf8');
+  fs.writeFileSync(path.join(bumpSandbox, 'plugin.json'), JSON.stringify({ name: 'tokless', version: '0.1.0' }), 'utf8');
   bumpVersion('v1.2.3', { rootDir: bumpSandbox });
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(bumpSandbox, 'package.json'), 'utf8')).version, '1.2.3');
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(bumpSandbox, 'plugin.json'), 'utf8')).version, '1.2.3');
@@ -646,7 +648,8 @@ function testUnifiedCliAndCrossAgentTargets(tmpDir) {
   fs.writeFileSync(claudeSettingsPath, JSON.stringify(existingSettings, null, 2), 'utf8');
 
   const envWithHome = { ...process.env, HOME: isolatedHome, USERPROFILE: isolatedHome };
-  const agyPluginDir = path.join(isolatedHome, '.gemini', 'config', 'plugins', 'agy-tokless');
+  const agyPluginDir = path.join(isolatedHome, '.gemini', 'config', 'plugins', 'tokless');
+  const legacyAgyPluginDir = path.join(isolatedHome, '.gemini', 'config', 'plugins', 'agy-tokless');
   const agyHooksPath = path.join(agyPluginDir, 'hooks.json');
 
   // 1) Default install MUST NOT mount PreToolUse hooks.json, agents/ or Claude Read hook
@@ -731,10 +734,12 @@ function testUnifiedCliAndCrossAgentTargets(tmpDir) {
   assert(!fs.existsSync(agyHooksPath), 'Re-running default install must remove stale Antigravity hooks.json');
   assert(!fs.existsSync(staleCliAgentsDir), 'Re-running default install must purge stale Antigravity agents/');
   assert(
-    reinstallOut.includes('已自动清理旧版内置 agents/') &&
-      reinstallOut.includes('#1890') &&
-      reinstallOut.includes('agy mcp disable'),
-    'Reinstall log must report stale agents/ cleanup and #1890 mitigation'
+    reinstallOut.includes('已自动清理旧版内置 agents/'),
+    'Reinstall log must report stale agents/ cleanup'
+  );
+  assert(
+    !reinstallOut.includes('#1890') && !reinstallOut.includes('4x') && !reinstallOut.includes('4 倍'),
+    'Reinstall log must not contain obsolete 4x billing warnings'
   );
   const autoCleanedSettings = JSON.parse(fs.readFileSync(claudeSettingsPath, 'utf8'));
   assert.strictEqual(autoCleanedSettings.hooks.PreToolUse.length, 1, 'Re-running default install must remove stale Claude Read hook');
@@ -796,6 +801,36 @@ function testUnifiedCliAndCrossAgentTargets(tmpDir) {
   assert.strictEqual(danglingCleanedRes.cleanedStaleAgents, true, 'Reinstall must detect and clean dangling agents/ link');
   assert.throws(() => fs.lstatSync(unitAgyAgentsDir), { code: 'ENOENT' });
 
+  // 3c) Legacy ~/.gemini/config/plugins/agy-tokless cleanup during install & uninstall
+  const unitLegacyDir = path.join(agyUnitHome, '.gemini', 'config', 'plugins', 'agy-tokless');
+  fs.mkdirSync(path.join(unitLegacyDir, 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(unitLegacyDir, 'plugin.json'), JSON.stringify({ name: 'agy-tokless' }), 'utf8');
+  fs.writeFileSync(path.join(unitLegacyDir, 'agents', 'tokless-coder.md'), '# legacy\n', 'utf8');
+  const migratedRes = antigravityTarget.install({
+    sourceDir: REPO_ROOT,
+    homeDir: agyUnitHome,
+    copy: true,
+    silent: true
+  });
+  assert.strictEqual(migratedRes.cleanedLegacyDir, true, 'Install must detect and clean legacy agy-tokless dir');
+  assert.strictEqual(migratedRes.cleanedStaleAgents, true, 'Install must detect stale agents/ inside legacy dir');
+  assert.strictEqual(fs.existsSync(unitLegacyDir), false, 'Legacy agy-tokless dir must be removed after install');
+  assert.strictEqual(fs.existsSync(path.join(migratedRes.targetDir, 'plugin.json')), true);
+
+  fs.mkdirSync(unitLegacyDir, { recursive: true });
+  fs.writeFileSync(path.join(unitLegacyDir, 'plugin.json'), JSON.stringify({ name: 'agy-tokless' }), 'utf8');
+  const uninstallBothRes = antigravityTarget.uninstall({ homeDir: agyUnitHome, silent: true });
+  assert.strictEqual(uninstallBothRes.removed, true);
+  assert.strictEqual(uninstallBothRes.cleanedLegacyDir, true, 'Uninstall must also clean legacy agy-tokless dir');
+  assert.strictEqual(fs.existsSync(migratedRes.targetDir), false);
+  assert.strictEqual(fs.existsSync(unitLegacyDir), false);
+
+  // Verify Claude & Codex rewritten SKILL.md replaced plugins/tokless fallback paths
+  const claudeSkillMd = fs.readFileSync(path.join(claudeDir, 'skills', 'code-skeleton', 'SKILL.md'), 'utf8');
+  const codexSkillMd = fs.readFileSync(path.join(codexDir, 'skills', 'code-skeleton', 'SKILL.md'), 'utf8');
+  assert(!claudeSkillMd.includes('plugins/tokless') && !claudeSkillMd.includes('plugins\\tokless'), 'Claude SKILL.md must rewrite plugin fallback path');
+  assert(!codexSkillMd.includes('plugins/tokless') && !codexSkillMd.includes('plugins\\tokless'), 'Codex SKILL.md must rewrite plugin fallback path');
+
   // 4) Re-enable --with-guard and verify clean uninstall
   execFileSync(process.execPath, [cliPath, 'install', '--with-guard', '--copy'], {
     env: envWithHome,
@@ -809,7 +844,8 @@ function testUnifiedCliAndCrossAgentTargets(tmpDir) {
     stdio: 'pipe'
   });
 
-  assert(!fs.existsSync(path.join(isolatedHome, '.gemini', 'config', 'plugins', 'agy-tokless')));
+  assert(!fs.existsSync(agyPluginDir));
+  assert(!fs.existsSync(legacyAgyPluginDir));
   assert(!fs.existsSync(path.join(claudeDir, 'tokless')));
   assert(!fs.existsSync(path.join(claudeDir, 'skills', 'code-skeleton')));
   assert(!fs.existsSync(path.join(codexDir, 'skills', 'code-skeleton')));

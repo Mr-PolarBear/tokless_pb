@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const {
+  isPermissionError,
   generateFileSkeleton,
   scanDirectorySkeleton,
   formatDirectorySkeleton,
@@ -29,7 +30,10 @@ function printUsage() {
   --all              跨目录 --symbol 多处命中时强制展开全部源码切片（默认 >3 处或 >200 行自动切换为全量导航清单）
   --map              极简全仓文件体量地图模式（仅输出相对路径、总行数与总字数，不展开函数签名）
   --json             输出结构化 JSON
-  -h, --help         显示帮助信息`);
+  -h, --help         显示帮助信息
+
+退出码:
+  0 成功 | 1 参数或路径错误 | 2 符号切片未命中 | 3 权限不足 (EACCES/EPERM)`);
 }
 
 function parseArgs(argv) {
@@ -112,6 +116,15 @@ function parseArgs(argv) {
   };
 }
 
+function pathExistsOrDenied(targetPath) {
+  try {
+    fs.statSync(targetPath);
+    return true;
+  } catch (err) {
+    return isPermissionError(err);
+  }
+}
+
 function main() {
   const {
     target,
@@ -135,87 +148,118 @@ function main() {
   const parsedTarget = parseSliceTarget(target, symbol);
   const hasSymbolRequest = Boolean(
     (symbol !== null && String(symbol).trim() !== '') ||
-      (parsedTarget.rawSymbol && !fs.existsSync(path.resolve(target)))
+      (parsedTarget.rawSymbol && !pathExistsOrDenied(path.resolve(target)))
   );
   const resolved = path.resolve(hasSymbolRequest ? parsedTarget.filePath : target);
-  if (!fs.existsSync(resolved)) {
-    console.error(`错误: 目标路径不存在: ${resolved}`);
+
+  let stat;
+  try {
+    stat = fs.statSync(resolved);
+  } catch (err) {
+    if (isPermissionError(err)) {
+      console.error(`错误: 无权限访问目标路径 (${err.code}): ${resolved}`);
+      process.exit(3);
+    }
+    if (err && err.code === 'ENOENT') {
+      console.error(`错误: 目标路径不存在: ${resolved}`);
+      process.exit(1);
+    }
+    console.error(`错误: 无法访问目标路径 (${err.code || err.message}): ${resolved}`);
     process.exit(1);
   }
 
-  const stat = fs.statSync(resolved);
   const t0 = performance.now();
 
-  if (hasSymbolRequest) {
-    if (!stat.isFile() && !stat.isDirectory()) {
-      console.error(`错误: 不支持的目标类型: ${resolved}`);
-      process.exit(1);
-    }
-    const sliceOpts = {
-      lineNumbers,
-      all,
-      exclude,
-      respectGitignore,
-    };
-    if (explicitDepth !== null) {
-      sliceOpts.depth = explicitDepth;
-    }
-    const sliceRes = sliceSymbol(resolved, parsedTarget.symbol, sliceOpts);
-    if (json) {
-      console.log(JSON.stringify(sliceRes, null, 2));
-    } else {
-      console.log(sliceRes.formatted);
-    }
-    if (!sliceRes.found) {
-      process.exit(2);
-    }
-    return;
-  }
-
-  if (map) {
-    const result = generateRepoMap(resolved, { depth, exclude, respectGitignore });
-    if (json) {
-      console.log(JSON.stringify(result, null, 2));
-      return;
-    }
-    console.log(result.text);
-    return;
-  }
-
-  if (stat.isFile()) {
-    const result = generateFileSkeleton(resolved, { includeHeader: false });
-    const elapsedMs = Number((performance.now() - t0).toFixed(2));
-
-    if (json) {
-      console.log(JSON.stringify({ mode: 'file', elapsedMs, ...result }, null, 2));
+  try {
+    if (hasSymbolRequest) {
+      if (!stat.isFile() && !stat.isDirectory()) {
+        console.error(`错误: 不支持的目标类型: ${resolved}`);
+        process.exit(1);
+      }
+      const sliceOpts = {
+        lineNumbers,
+        all,
+        exclude,
+        respectGitignore,
+      };
+      if (explicitDepth !== null) {
+        sliceOpts.depth = explicitDepth;
+      }
+      const sliceRes = sliceSymbol(resolved, parsedTarget.symbol, sliceOpts);
+      if (json) {
+        console.log(JSON.stringify(sliceRes, null, 2));
+      } else {
+        console.log(sliceRes.formatted);
+      }
+      if (sliceRes.skipped && sliceRes.skipped.rootDenied) {
+        console.error(`错误: 无权限读取目标目录 (EACCES/EPERM): ${resolved}`);
+        process.exit(3);
+      }
+      if (!sliceRes.found) {
+        process.exit(2);
+      }
       return;
     }
 
-    const charCount = result.charCount ?? result.rawChars ?? 0;
-    console.log(`文件: ${result.filePath}`);
-    console.log(
-      `统计: 总行数 ${result.totalLines} 行 · ${charCount.toLocaleString('en-US')} 字 | 全文估算 ${result.rawTokens} tokens → 骨架估算 ${result.skeletonTokens} tokens (节省 ${result.savedPercent}%, 耗时 ${elapsedMs}ms)`
-    );
-    console.log('---');
-    console.log(result.formatted);
-    return;
-  }
-
-  if (stat.isDirectory()) {
-    const result = scanDirectorySkeleton(resolved, { depth, exclude, respectGitignore });
-    const elapsedMs = Number((performance.now() - t0).toFixed(2));
-
-    if (json) {
-      console.log(JSON.stringify({ mode: 'directory', elapsedMs, ...result }, null, 2));
+    if (map) {
+      const result = generateRepoMap(resolved, { depth, exclude, respectGitignore });
+      if (json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        console.log(result.text);
+      }
+      if (result.skipped && result.skipped.rootDenied) {
+        console.error(`错误: 无权限读取目标目录 (EACCES/EPERM): ${resolved}`);
+        process.exit(3);
+      }
       return;
     }
 
-    console.log(formatDirectorySkeleton(result, { elapsedMs }));
-    return;
-  }
+    if (stat.isFile()) {
+      const result = generateFileSkeleton(resolved, { includeHeader: false });
+      const elapsedMs = Number((performance.now() - t0).toFixed(2));
 
-  console.error(`错误: 不支持的目标类型: ${resolved}`);
-  process.exit(1);
+      if (json) {
+        console.log(JSON.stringify({ mode: 'file', elapsedMs, ...result }, null, 2));
+        return;
+      }
+
+      const charCount = result.charCount ?? result.rawChars ?? 0;
+      console.log(`文件: ${result.filePath}`);
+      console.log(
+        `统计: 总行数 ${result.totalLines} 行 · ${charCount.toLocaleString('en-US')} 字 | 全文估算 ${result.rawTokens} tokens → 骨架估算 ${result.skeletonTokens} tokens (节省 ${result.savedPercent}%, 耗时 ${elapsedMs}ms)`
+      );
+      console.log('---');
+      console.log(result.formatted);
+      return;
+    }
+
+    if (stat.isDirectory()) {
+      const result = scanDirectorySkeleton(resolved, { depth, exclude, respectGitignore });
+      const elapsedMs = Number((performance.now() - t0).toFixed(2));
+
+      if (json) {
+        console.log(JSON.stringify({ mode: 'directory', elapsedMs, ...result }, null, 2));
+      } else {
+        console.log(formatDirectorySkeleton(result, { elapsedMs }));
+      }
+      if (result.skipped && result.skipped.rootDenied) {
+        console.error(`错误: 无权限读取目标目录 (EACCES/EPERM): ${resolved}`);
+        process.exit(3);
+      }
+      return;
+    }
+
+    console.error(`错误: 不支持的目标类型: ${resolved}`);
+    process.exit(1);
+  } catch (err) {
+    if (isPermissionError(err)) {
+      console.error(`错误: 无权限读取目标 (${err.code}): ${resolved}`);
+      process.exit(3);
+    }
+    console.error(`错误: ${err.message}`);
+    process.exit(1);
+  }
 }
 
 main();

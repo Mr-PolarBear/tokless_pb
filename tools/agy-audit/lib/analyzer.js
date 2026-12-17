@@ -23,8 +23,6 @@ const HEAVY_MCP_EST_TOKENS = 3000;
 const STANDARD_MCP_EST_TOKENS = 1200;
 const MCP_BRIDGE_TOOL_EST_TOKENS = 80; // ~80 tokens per bridge tool schema (call_mcp_tool / list_resources / read_resource)
 const MCP_EMPTY_SERVER_EST_TOKENS = 15;
-const CUSTOM_AGENT_4X_THRESHOLD_VERSION = '1.5.17';
-const CUSTOM_AGENT_4X_ISSUE_URL = 'https://github.com/google-antigravity/antigravity-cli/issues/1890';
 
 function estimateTokens(chars) {
   if (!chars || chars <= 0) return 0;
@@ -982,19 +980,6 @@ function analyzeSession(idOrPrefixOrPath, options = {}) {
   for (const name of stepCustomAgents) {
     if (!detectedCustomAgents.includes(name)) detectedCustomAgents.push(name);
   }
-  const customAgentWarning = detectedCustomAgents.length > 0
-    ? {
-        agentName: detectedCustomAgents[0],
-        agentNames: detectedCustomAgents,
-        source: dbCustomAgent
-          ? (stepCustomAgents.size > 0 ? 'summaries_db+transcript' : 'summaries_db')
-          : 'transcript',
-        thresholdVersion: CUSTOM_AGENT_4X_THRESHOLD_VERSION,
-        multiplier: 4,
-        issueUrl: CUSTOM_AGENT_4X_ISSUE_URL,
-        message: `检测到本会话使用了自定义 Agent (${detectedCustomAgents.join(', ')})。自 Antigravity CLI ${CUSTOM_AGENT_4X_THRESHOLD_VERSION} 起，自定义 Agent 会按 4 倍（4x）额度计费（默认 Agent 为 1 倍原价）；建议改用默认 Agent，并将指令写入 AGENTS.md / GEMINI.md 或 skills/，闲置 MCP 通过 agy mcp disable <name> 关闭。详见 ${CUSTOM_AGENT_4X_ISSUE_URL}`
-      }
-    : null;
 
   const meta = {
     conversationId,
@@ -1127,7 +1112,6 @@ function analyzeSession(idOrPrefixOrPath, options = {}) {
     },
     slowestSteps,
     mcpAudit,
-    ...(customAgentWarning ? { customAgentWarning } : {}),
     turnDeltas,
     checkpoints,
     cacheCliffs,
@@ -1141,6 +1125,7 @@ function analyzeSession(idOrPrefixOrPath, options = {}) {
 module.exports = {
   analyzeSession,
   estimateTokens,
+  estimateLazyServerIndexTokens,
   COMPACTION_THRESHOLD_256K,
   COMPACTION_THRESHOLD_512K
 };
