@@ -71,7 +71,19 @@ test('scanning only .js and .ts files loads langs/javascript and never loads unr
   );
 
   assert.deepEqual(loaded, ['javascript']);
-  for (const forbidden of ['java', 'python', 'rust', 'go', 'c-family', 'kotlin', 'markdown', 'sfc']) {
+  for (const forbidden of [
+    'java',
+    'python',
+    'rust',
+    'go',
+    'c-family',
+    'kotlin',
+    'markdown',
+    'sfc',
+    'shell',
+    'powershell',
+    'batch',
+  ]) {
     assert.ok(!loaded.includes(forbidden), `unexpected eager load of langs/${forbidden}`);
   }
 });
@@ -90,7 +102,7 @@ test('scanning only .java loads langs/java exclusively', () => {
 test('every registered langs/<lang>/index.js matches LANG_DIR_TO_EXTS contract', () => {
   const { LANG_DIR_TO_EXTS, getLanguageHandler } = require(REGISTRY_LIB);
   const langDirs = Object.keys(LANG_DIR_TO_EXTS);
-  assert.ok(langDirs.length >= 9);
+  assert.ok(langDirs.length >= 12);
 
   for (const [langDir, exts] of Object.entries(LANG_DIR_TO_EXTS)) {
     assert.ok(Array.isArray(exts) && exts.length > 0, `empty extensions for ${langDir}`);

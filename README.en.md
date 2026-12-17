@@ -80,7 +80,7 @@ Do not claim success just because install exited 0. Verify and report with real 
 | **Other Coding Agents** | `npm i -g tokless` + root `AGENTS.md` | PRs welcome via `targets/` | `audit project` checks Always-On rules | `audit project` (rules cost) |
 
 ```bash
-# 1. Code skeletons & symbol slicing (lazy-loads JS/TS, Vue/Svelte, Python, Go, Rust, Java, Kotlin, C/C++, C#, Markdown)
+# 1. Code skeletons & symbol slicing (lazy-loads JS/TS, Vue/Svelte, Python, Go, Rust, Java, Kotlin, C/C++, C#, Shell, PowerShell, Batch, Markdown)
 npx tokless skeleton . --map                                    # Fast repo file line/char overview
 npx tokless skeleton ./src --depth 3 --exclude third_party      # Directory [Lstart-Lend] map (respects .gitignore; pass --no-gitignore for generated dirs)
 npx tokless skeleton ./driver/hal_uart.c                        # Single file or large C/C++ header skeleton

@@ -25,6 +25,9 @@ const LANG_DIR_TO_EXTS = Object.freeze({
   go: ['.go'],
   rust: ['.rs'],
   python: ['.py'],
+  shell: ['.sh', '.bash', '.zsh', '.ksh', '.dash'],
+  powershell: ['.ps1', '.psm1', '.psd1'],
+  batch: ['.bat', '.cmd'],
   markdown: ['.md', '.mdx', '.markdown'],
 });
 
